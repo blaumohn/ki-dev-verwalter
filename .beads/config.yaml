@@ -70,3 +70,15 @@
 # Secret keys (stored in this file but prefer env vars to avoid git exposure):
 # - linear.api_key  → use LINEAR_API_KEY env var instead
 # - github.token    → use GITHUB_TOKEN env var instead
+
+lint:
+    max-chars:
+        design: 4000
+        notes: 600
+        description: 4000
+        acceptance_criteria: 2000
+    max-chars-hint:
+        notes: "Temporäre Kurzmitteilung: ersetzen statt anhängen; Auftrag gehört in description/design/AC."
+        description: "Zu groß: erst Abschnitte prüfen (Entwurf→design, Prüffälle→AC), sonst in Kinder teilen; Stand ersetzen, keine Nachträge"
+        design: "Zu groß: erst Abschnitte prüfen (Kontext/Belege→description, Prüffälle→AC), sonst in Kinder teilen; Stand ersetzen, keine Nachträge"
+        acceptance_criteria: "Zu viele Kriterien: Entwurfsdetails→design; sonst Vorgang teilen"
