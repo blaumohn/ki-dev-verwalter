@@ -1,0 +1,104 @@
+[Deutsch](README.md)
+
+# ki-dev-verwalter
+
+**A thin layer on top of [ki-dev](https://github.com/blaumohn/ki-dev):**
+an AI agent (Claude Code) works as the manager ("Verwalter"). It writes
+issues and profiles, starts ki-dev runs, answers halts and checks the
+result. The code is written by ki-dev, not by the manager.
+
+<pre>
+ Human       sets goals and rules, accepts the work, pushes
+    │
+ Manager     this repo: rules and the script ./aufgabe
+    │
+ ki-dev      one run per issue: flow, gates, limits, handoffs
+</pre>
+
+Everything the manager does, a human can do as well: run `ki-dev …` on
+the command line. The manager only takes over the repetition.
+
+The rules, the script's commands and its messages are in German.
+
+## Status: transitional
+
+The script `./aufgabe` bridges steps that ki-dev does not yet carry
+itself. Each of them is meant to move into ki-dev and will then be
+removed here. The rules and handling notes in this repo come from daily
+use; they show where ki-dev still gets in the way.
+
+| Task in the script | How |
+|---|---|
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status` |
+| `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
+| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree` |
+| `kontingent`, `laeufe` | still bypass ki-dev: read its run data and the process list |
+
+## Requirements
+
+- ki-dev, set up at `~/.local/bin/ki-dev`; its setup brings bd (Beads)
+  in the version that knows `lint.max-chars`
+- a bd store in the target repo (`bd init`)
+- git, Python 3.11 or later, Claude Code (`claude`)
+
+## Getting started
+
+```sh
+git clone <this repo> ki-dev-verwalter   # next to the ki-dev folder
+cd ki-dev-verwalter
+./aufgabe                                # all tasks and the order of a run
+./aufgabe auftrag-anlegen NAME /path/to/target-repo ki-dev-ziel-NAME
+./aufgabe verwalter-starten NAME
+```
+
+`auftrag-anlegen` creates the job folder with `stand.md`, the target
+branch and a worktree. It does not change the main folder of the target
+repo; it lists what is missing there. The target repo needs a bd store
+and, in `.beads/config.yaml`, length limits for the fields of an issue:
+
+```yaml
+lint:
+    max-chars:
+        description: 4000
+        design: 4000
+        acceptance_criteria: 2000
+        notes: 600
+```
+
+`verwalter-starten` starts Claude Code in this folder, without
+sub-agents. The manager first reads rules and state
+(`./aufgabe einlesen NAME`) and changes nothing until you confirm.
+
+## What lives where
+
+| Place | Content |
+|---|---|
+| `aufgabe` | the script; without arguments it lists all tasks |
+| `regeln.md` | rules for every manager |
+| `laeufe.md`, `handgriffe.md` | judgements and handling notes from use |
+| `muster/` | profiles per flow: `materialize`, `implement`, `investigate` |
+| `vorlage/` | starting point for the data folder, `stand.md` and builds |
+| `.local/var/verwalter/` | data folder: jobs and state, **private** |
+
+The data folder is a Git repo of its own and listed in `.gitignore`: it
+is never pushed with this repo. Per job it holds a folder with
+`stand.md`, profiles and the worktrees of the target repo. Other
+location: `KI_DEV_VERWALTER_DATEN=/path`, for example
+`$XDG_STATE_HOME/ki-dev-verwalter`. If ki-dev is not in the neighbouring
+folder: `KI_DEV_REPO=/path/to/ki-dev` (only for `befund-melden` and
+`transkript`).
+
+The rules cite ki-dev issues by short id (`→ xwn7`) and decisions of the
+human by date (`Mensch 2.12.`).
+
+## Tests
+
+```sh
+python3 -m unittest discover tests
+```
+
+The tests need neither ki-dev nor network access; bd is replaced by a stub.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

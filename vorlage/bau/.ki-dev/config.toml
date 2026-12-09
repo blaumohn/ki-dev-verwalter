@@ -1,0 +1,4 @@
+# Repo-Parameter für ki-dev; ./aufgabe bau-anlegen kopiert sie in jeden Bau.
+# Leitlinien nach Bedarf ergänzen: { yaml = "...", document = "..." }.
+[guidelines]
+sources = []

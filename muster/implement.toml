@@ -1,0 +1,70 @@
+# implement für Code im ki-dev-Repo (Muster). Betroffene Tests als argv-Liste; "Grenzen unverändert" mit Basis-Commit und Pfaden je Vorgang anpassen; andere Ziel-Repos: eigene [[tests]].
+# [container] nie entfernen: ohne Tabelle laufen die Agenten auf dem Rechner.
+# Bau und Start: ./aufgabe (Reihenfolge eines Laufs). Vorgang braucht ein Kriterium mit [error]; Profil erst nach lauf-zeile entfernen.
+workdir = "<A>/bau-i<k>"
+access_profile = "write"
+
+[container]
+
+[worker]
+executor = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+max_turns = 80
+max_budget_usd = 5.0
+max_context_tokens = 150000
+timeout_s = 3600
+
+[review]
+executor = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+max_turns = 40
+max_budget_usd = 3.0
+max_context_tokens = 150000
+timeout_s = 1800
+
+[[tests]]
+name = "betroffene Tests"
+argv = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/executors/test_claude_cli_adapter.py", "tests/executors/test_codex_cli_adapter.py", "tests/test_executor_registry.py", "tests/test_flow_roles.py", "tests/test_runner_dispatch.py", "tests/test_runner_profile.py", "tests/test_schichten.py", "tests/test_workflow_blindtest.py"]
+timeout_s = 900
+
+[[tests]]
+name = "Codeprüfung"
+argv = ["ruff", "check", "."]
+timeout_s = 120
+
+[[tests]]
+name = "Leerraumfehler"
+argv = ["git", "diff", "--check", "HEAD"]
+timeout_s = 30
+
+[[tests]]
+name = "Grenzen unverändert"
+argv = ["git", "diff", "--quiet", "<BASIS>", "--", "docs", ".ki-dev", "tests/golden", "README.md", "README.en.md"]
+timeout_s = 30
+
+[[tests]]
+name = "Dateigröße (über 400 Zeilen kein Wachstum)"
+argv = ["sh", "-c", "i=$(mktemp) || exit 2; cp \"$(git rev-parse --git-path index)\" \"$i\" || exit 2; u=$(git ls-files --others --exclude-standard -- src tests) || exit 2; if [ -n \"$u\" ]; then printf '%s\\n' \"$u\" | GIT_INDEX_FILE=\"$i\" xargs git add -N -- || exit 2; fi; GIT_INDEX_FILE=\"$i\" git diff -M --name-status HEAD -- src tests | { bad=0; tab=$(printf '\\t'); while IFS=\"$tab\" read -r s a b; do case \"$s\" in D*) continue;; R*) old=$a; new=$b;; *) old=$a; new=$a;; esac; case \"$new\" in *.py) ;; *) continue;; esac; [ -f \"$new\" ] || continue; n=$(wc -l < \"$new\"); o=$(git show \"HEAD:$old\" 2>/dev/null | wc -l); if [ \"$n\" -gt 400 ] && [ \"$n\" -gt \"$o\" ]; then echo \"$new: $o -> $n Zeilen (über 400 darf eine Datei nicht wachsen; vorher $old)\"; bad=1; fi; done; exit $bad; }"]
+timeout_s = 60
+
+[[tests]]
+name = "Gesamtsuite"
+argv = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+stage = "final"
+timeout_s = 2400
+
+[flow_limits]
+changes_rounds = 2
+
+[limits]
+min_remaining_percent = 25
+max_agent_calls = 8
+max_fresh_tokens = 2000000
+max_claude_cost_usd = 15.0
+
+[finalization]
+target_workdir = "<A>/ziel"
+target_ref = "refs/heads/<ZIEL>"
+commit_message = "… (<VORGANG>)"

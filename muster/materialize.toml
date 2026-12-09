@@ -1,0 +1,49 @@
+# materialize (Muster für alle Aufträge). <A> = Auftragsordner, <ZIEL> = Zielzweig, <k> = Kennung. Rollen nach regeln.md Regel 18. [container] nie entfernen.
+# Bau und Start: ./aufgabe (Reihenfolge eines Laufs); Profil erst nach lauf-zeile entfernen.
+workdir = "<A>/bau-m<k>"
+access_profile = "write"
+
+[container]
+
+[worker]
+executor = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+max_turns = 80
+max_budget_usd = 5.0
+max_context_tokens = 150000
+timeout_s = 3600
+
+[review]
+executor = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+max_turns = 80
+max_budget_usd = 5.0
+max_context_tokens = 150000
+timeout_s = 1800
+
+# Pflicht seit Runtime a344123 (ki-dev-ablauf-2ldv): Prüfrolle der Phase cut, nur lesend.
+[cut_review]
+executor = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+max_turns = 60
+max_budget_usd = 2.0
+max_context_tokens = 150000
+timeout_s = 1800
+
+[flow_limits]
+changes_rounds = 2
+
+[limits]
+min_remaining_percent = 25
+max_agent_calls = 6
+max_fresh_tokens = 2000000
+max_claude_cost_usd = 15.0
+
+[finalization]
+target_workdir = "<A>/ziel"
+target_ref = "refs/heads/<ZIEL>"
+data_mode = "file_proposal"
+commit_message = "Materialisierung (<VORGANG>)"

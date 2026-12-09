@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Aufgaben der Verwalter, vorübergehend bis ki-dev sie trägt (036d, o7v4).
+
+Aufruf: ./aufgabe AUFGABE ...   Liste aller Aufgaben: ./aufgabe
+A = Auftragsordner (ebene), LAUF = <präfix>-<k>-<n> (ebene-ixwn7-1);
+das Profil ist A/profil-<k>.toml. k beginnt mit m, i oder r
+(materialize, implement, investigate). REPO = Hauptordner des Ziel-Repos.
+
+Orte: Skript, Regeln und Muster liegen in diesem Repo. Aufträge und Stand
+liegen im Datenordner, einem eigenen privaten Git-Repo: .local/var/verwalter
+in diesem Repo oder KI_DEV_VERWALTER_DATEN. Das ki-dev-Repo (für
+befund-melden und transkript) ist der Nachbarordner ki-dev oder KI_DEV_REPO.
+
+Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
+
+Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
+  1. einrichtung-pruefen A REPO      einmal je Auftrag
+  2. vorgang-pruefen REPO VORGANG
+  3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen
+  4. stand-sichern A TEXT            stand.md vorher ersetzen
+  5. bau-anlegen A LAUF
+  6. lauf-starten A LAUF VORGANG     mit run_in_background, nie mit &
+  7. lauf-status A LAUF              bei Halt oder Ende
+  8. lauf-zeile A LAUF               Text für stand-sichern
+  9. Ergebnis im Ziel lesen, Vorgang schließen (Urteil, kein Befehl)
+ 10. bau-entfernen A LAUF
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DATEN = Path(
+    os.environ.get("KI_DEV_VERWALTER_DATEN") or ROOT / ".local/var/verwalter"
+).resolve()
+KI_DEV_REPO = Path(os.environ.get("KI_DEV_REPO") or ROOT.parent / "ki-dev")
+RULES = ("regeln.md", "laeufe.md", "handgriffe.md")  # im Repo, sonst in DATEN
+SHARED = ("auftraege.md", "runtime.md", "kontingent.md")
+PROTECTED = ("main", "master", "dev")
+RUNS = Path.home() / ".local/state/ki-dev/runs"
+KI_DEV = Path.home() / ".local/bin/ki-dev"
+FLOWS = {"m": "materialize", "i": "implement", "r": "investigate"}
+LIMITS = {
+    "regeln.md": 6000, "auftraege.md": 3000,
+    "runtime.md": 3000, "kontingent.md": 3000, "laeufe.md": 3000, "handgriffe.md": 3000,
+}
+STAND_LIMIT = 5000
+MAX_QUOTA = 70
+SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
+FIELDS = ("description", "design", "acceptance_criteria", "notes")
+
+
+def stop(*lines):
+    sys.exit("HALT: " + "\n      ".join(lines))
+
+
+def place(name):
+    """Regeln liegen im Repo, alles andere im Datenordner."""
+    return (ROOT if name in RULES else DATEN) / name
+
+
+def ki_dev_repo():
+    if not (KI_DEV_REPO / ".git").exists():
+        stop(f"ki-dev-Repo fehlt: {KI_DEV_REPO}", "KI_DEV_REPO setzen")
+    return KI_DEV_REPO
+
+
+def run(*argv, cwd=None, check=True):
+    done = subprocess.run(
+        [str(a) for a in argv], cwd=cwd, text=True, capture_output=True,
+    )
+    if check and done.returncode:
+        stop(" ".join(map(str, argv)), (done.stderr or done.stdout).strip())
+    return done
+
+
+class Lauf:
+    """Ordner, Profil und Ziel eines Laufs aus A und LAUF."""
+
+    def __init__(self, auftrag, name):
+        match = re.fullmatch(r"[a-z]+-(([mir])[a-z0-9]+)-\d+", name)
+        if not match:
+            stop(f"LAUF {name}: erwartet <präfix>-<m|i|r…>-<n>")
+        self.name, self.key = name, match[1]
+        self.flow = FLOWS[match[2]]
+        self.dir = DATEN / auftrag
+        self.profile = self.dir / f"profil-{self.key}.toml"
+        if not self.profile.is_file():
+            stop(f"Profil fehlt: {self.profile}")
+        data = tomllib.loads(self.profile.read_text())
+        final = data.get("finalization", {})
+        self.build = Path(data["workdir"])
+        if self.build != self.dir / f"bau-{self.key}":
+            stop(f"workdir {self.build}", f"ist nicht {self.dir}/bau-{self.key}")
+        self.target = Path(final.get("target_workdir", self.dir / "ziel"))
+        self.ref = final.get("target_ref", "").removeprefix("refs/heads/")
+        if not self.ref:
+            stop(f"{self.profile.name}: finalization.target_ref fehlt")
+        common = run(
+            "git", "-C", self.target, "rev-parse",
+            "--path-format=absolute", "--git-common-dir",
+        ).stdout.strip()
+        self.repo = Path(common).parent
+        self.branch = f"bau-{self.key}"
+        self.out = self.dir / "daten" / f"{name}.out"
+
+
+def processes(pattern):
+    found = run("pgrep", "-fl", pattern, check=False).stdout.splitlines()
+    own = {str(os.getpid()), str(os.getppid())}
+    return [line for line in found if line.split()[0] not in own]
+
+
+def quota():
+    """Jüngster Messwert (Prozent, Rücksetzzeit, Messzeit) oder None."""
+    files = sorted(
+        RUNS.glob("*/*/quota/*.json"), key=lambda f: f.stat().st_mtime,
+    )
+    for file in reversed(files):
+        try:
+            data = json.loads(file.read_text())
+            if data["resets_at"] > time.time():
+                return (data["used_percent"], data["resets_at"],
+                        file.stat().st_mtime)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def quota_text(value):
+    if not value:
+        return "kein gültiger Messwert"
+    reset, seen = (time.strftime("%H:%M", time.localtime(v)) for v in value[1:])
+    return f"{value[0]:.0f} % belegt (gemessen {seen}, zurückgesetzt {reset})"
+
+
+def too_long(repo, bead):
+    """Befunde von bd lint; „Too long“ allein zählt."""
+    done = run("bd", "--readonly", "lint", bead, "--json", cwd=repo)
+    found = []
+    for item in json.loads(done.stdout).get("results") or []:
+        for f in item.get("too_long") or []:
+            found.append(f"{bead} {f['field']}: {f['chars']} statt "
+                         f"{f['max']}. {f.get('hint', '')}")
+    return found
+
+
+def setup_problems(repo, build=None):
+    found = []
+    done = run("bd", "--readonly", "config", "show", "--json",
+               cwd=repo, check=False)
+    if done.returncode:
+        return [f"{repo}: bd findet keinen Speicher (.beads)"]
+    for field in FIELDS:
+        if f"lint.max-chars.{field}" not in done.stdout:
+            found.append(f"{repo}/.beads/config.yaml: lint.max-chars.{field} fehlt")
+    where = build or repo
+    if not (where / ".ki-dev/config.toml").is_file():
+        found.append(f"{where}/.ki-dev/config.toml fehlt")
+    return found
+
+
+def length_problems(names):
+    found = []
+    for name in names:
+        file = place(name)
+        limit = LIMITS.get(name, STAND_LIMIT)
+        if file.is_file() and (size := len(file.read_text())) > limit:
+            found.append(f"{name}: {size} von {limit} Zeichen: teilen, nicht kürzen")
+    return found
+
+
+def verwalter_starten(a):
+    """Claude als Verwalter starten, Unter-Agenten gesperrt (ws86)."""
+    os.chdir(ROOT)
+    outside = [] if DATEN.is_relative_to(ROOT) else ["--add-dir", str(DATEN)]
+    os.execvp("claude", [
+        "claude", f"--disallowedTools={SUBAGENT_TOOLS}", *outside,
+        f"Du bist der ki-dev-Verwalter {a.A}. Führe zuerst "
+        f"./aufgabe einlesen {a.A} aus und folge den "
+        "Regeln. Deine erste Antwort ist nur eine Übersicht für jemanden "
+        f"ohne Kontext: oben das Kennzeichen „Verwalter {a.A}“ mit Thema "
+        "in wenigen Worten, dann in höchstens 80 Worten, worum es geht, "
+        "was läuft, was du als Nächstes tust und was ich entscheiden "
+        "muss. Ändere und starte nichts, bis ich bestätige oder ergänze; "
+        "halte Ergänzungen zuerst in stand.md fest.",
+    ])
+
+
+def einlesen(a):
+    """Alles, was beim Start und nach einer Kompaktierung zu lesen ist."""
+    for name in ("regeln.md", "auftraege.md", "runtime.md", "kontingent.md",
+                 "laeufe.md", "handgriffe.md",
+                 f"{a.A}/abweichungen.md", f"{a.A}/betrieb.md", f"{a.A}/stand.md"):
+        if place(name).is_file():
+            print(f"\n##### {name}\n{place(name).read_text()}")
+
+
+def data_init():
+    """Datenordner beim ersten Auftrag: eigenes Git-Repo, geteilte Dateien."""
+    if (DATEN / ".git").exists():
+        return
+    DATEN.mkdir(parents=True, exist_ok=True)
+    run("git", "init", "-q", cwd=DATEN)
+    for name in (*SHARED, "gitignore"):
+        target = DATEN / name.replace("gitignore", ".gitignore")
+        if not target.exists():
+            shutil.copy(ROOT / "vorlage/daten" / name, target)
+    run("git", "add", "--", *SHARED, ".gitignore", cwd=DATEN)
+    run("git", "commit", "-q", "-m", "Datenordner angelegt", cwd=DATEN)
+    print(f"Datenordner {DATEN} angelegt")
+
+
+def exclude(repo, line):
+    """Zeile in .git/info/exclude des Ziel-Repos, wenn sie fehlt."""
+    file = repo / ".git/info/exclude"
+    old = file.read_text() if file.is_file() else ""
+    if line not in old.splitlines():
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(old + ("" if old.endswith("\n") or not old else "\n")
+                        + line + "\n")
+        print(f"{file}: {line}")
+
+
+def auftrag_anlegen(a):
+    """Neuen Auftrag einrichten: Ordner, stand.md, Zielzweig, Arbeitsbaum (xste)."""
+    folder, repo = DATEN / a.NEU, Path(a.REPO).resolve()
+    if not re.fullmatch(r"[a-z]+", a.NEU):
+        stop(f"Auftrag {a.NEU}: nur Kleinbuchstaben, er ist auch der Lauf-Präfix")
+    if folder.exists():
+        stop(f"{folder} besteht schon")
+    if not (repo / ".git").is_dir():
+        stop(f"{repo} ist kein Hauptordner eines Git-Repos")
+    if a.ZIEL in PROTECTED:
+        stop(f"Zielzweig {a.ZIEL} ist geschützt (Regel 4)")
+    data_init()
+    known = run("git", "-C", repo, "rev-parse", "-q", "--verify",
+                f"refs/heads/{a.ZIEL}", check=False).returncode == 0
+    if not known:
+        run("git", "-C", repo, "branch", a.ZIEL)
+        head = run("git", "-C", repo, "rev-parse", "--short", "HEAD").stdout.strip()
+        print(f"Zielzweig {a.ZIEL} neu ab {head} (HEAD des Hauptordners)")
+    done = run("git", "-C", repo, "worktree", "add", "-q", folder / "ziel",
+               a.ZIEL, check=False)
+    if done.returncode:
+        if not known:
+            run("git", "-C", repo, "branch", "-D", a.ZIEL)
+        stop(f"Arbeitsbaum für {a.ZIEL} nicht angelegt", done.stderr.strip())
+    template = None
+    if not (folder / "ziel/.ki-dev/config.toml").is_file():
+        template = folder / "vorlage-bau"
+        shutil.copytree(ROOT / "vorlage/bau", template)
+        exclude(repo, ".ki-dev/")
+    text = (ROOT / "vorlage/stand.md").read_text()
+    for mark, value in (("<a>", a.NEU), ("<REPO>", str(repo)), ("<ZIEL>", a.ZIEL)):
+        text = text.replace(mark, value)
+    (folder / "stand.md").write_text(text)
+    with (DATEN / "auftraege.md").open("a") as table:
+        table.write(f"| {a.NEU} | {a.NEU} (Ziel-Repo {repo.name}) | {a.ZIEL} "
+                    f"| {a.NEU}- | neu angelegt; Lage: {a.NEU}/stand.md |\n")
+    run("git", "add", "--", a.NEU, "auftraege.md", cwd=DATEN)
+    run("git", "commit", "-q", "-m",
+        f"Auftrag {a.NEU} angelegt: Ziel-Repo {repo.name}, Zielzweig {a.ZIEL}",
+        "--", a.NEU, "auftraege.md", cwd=DATEN)
+    print(f"Auftrag {a.NEU}: {folder}")
+    if found := setup_problems(repo, template):
+        print("Fehlt im Ziel-Repo, Hauptordner: erst den Menschen fragen (Regel 3):")
+        for line in found:
+            print(f"  {line}")
+    print(f"Weiter: stand.md ergänzen, dann ./aufgabe verwalter-starten {a.NEU}")
+
+
+def einrichtung_pruefen(a):
+    """Ziel-Repo: Speicher, Längengrenzen, config.toml dort oder in vorlage-bau (xwn7)."""
+    template = DATEN / a.A / "vorlage-bau"
+    build = template if template.is_dir() else None
+    if found := setup_problems(Path(a.REPO).resolve(), build):
+        stop(*found, "Hauptordner: erst den Menschen fragen.")
+    print("Einrichtung vollständig")
+
+
+def vorgang_pruefen(a):
+    """Vorgang: kein Feld über der Grenze (xwn7, iuua)."""
+    if found := too_long(a.REPO, a.VORGANG):
+        stop(*found)
+    print("kein Feld zu lang")
+
+
+def kontingent(a):
+    """Jüngster Messwert des 5-h-Fensters (payo)."""
+    value = quota()
+    print(quota_text(value))
+
+
+def laeufe(a):
+    """Alle laufenden ki-dev-Läufe, Runtime-Neubauten, Image-Bauten (erc9)."""
+    lines = processes("ki_dev.cli|setup-runtime|agent-container build")
+    for line in lines:
+        match = re.search(r"--run-id (\S+)", line)
+        print(match[1] if match else line[:150])
+    if not lines:
+        print("nichts läuft")
+
+
+def profil_anlegen(a):
+    """Profil aus muster/ für LAUF; nennt, was noch offen ist (q4ld)."""
+    match = re.fullmatch(r"([a-z]+)-(([mir])([a-z0-9]+))-\d+", a.LAUF)
+    if not match:
+        stop(f"LAUF {a.LAUF}: erwartet <präfix>-<m|i|r…>-<n>")
+    file = DATEN / a.A / f"profil-{match[2]}.toml"
+    if file.exists():
+        stop(f"{file.name} besteht schon")
+    text = (ROOT / "muster" / f"{FLOWS[match[3]]}.toml").read_text()
+    for mark, value in (
+        ("<A>", str(DATEN / a.A)), ("<a>", match[1]), ("<k>", match[4]),
+        ("<VORGANG>", a.VORGANG), ("<ZIEL>", a.ZIEL),
+    ):
+        text = text.replace(mark, value)
+    file.write_text(text)
+    print(file)
+    for mark in sorted(set(re.findall(r"<[A-Z][A-Za-z]*>", text))):
+        print(f"noch offen: {mark}")
+
+
+def befund_melden(a):
+    """Befund zu ki-dev als Vorgang (Label verwalter-befund); DATEI = Text."""
+    text = Path(a.DATEI).read_text()
+    if not text.strip():
+        stop(f"{a.DATEI} ist leer")
+    done = run("bd", "create", a.TITEL, "-t", "bug", "-p", "2",
+               "-l", "verwalter-befund", "--body-file",
+               Path(a.DATEI).resolve(), "--json", cwd=ki_dev_repo())
+    data = json.loads(done.stdout)
+    print((data[0] if isinstance(data, list) else data)["id"])
+
+
+def transkript(a):
+    """Frühere Claude-Sitzung nach A/daten/sitzungen holen (ws86)."""
+    print(run(KI_DEV, "session", "transcript", "--agent", "claude", a.SITZUNG,
+              "--dir", DATEN / a.A / "daten/sitzungen",
+              cwd=ki_dev_repo()).stdout.strip())
+
+
+def bau_anlegen(a):
+    """Arbeitskopie und Branch für den Lauf ab dem Zielzweig (036d)."""
+    lauf = Lauf(a.A, a.LAUF)
+    if lauf.build.exists():
+        stop(f"{lauf.build} besteht schon")
+    run("git", "-C", lauf.repo, "worktree", "add", "-q", "-b",
+        lauf.branch, lauf.build, lauf.ref)
+    template = lauf.dir / "vorlage-bau/.ki-dev"
+    if template.is_dir():
+        shutil.copytree(template, lauf.build / ".ki-dev", dirs_exist_ok=True)
+    print(f"{lauf.build} ab {lauf.ref}")
+
+
+def start_problems(lauf, bead):
+    found = []
+    if processes("setup-runtime|agent-container build"):
+        found.append("Runtime oder Image wird gerade gebaut")
+    own = str(lauf.dir).replace(".", "[.]")
+    if processes(f"ki_dev.cli.*{own}/profil-"):
+        found.append(f"Auftrag {lauf.dir.name} hat schon einen Lauf")
+    value = quota()
+    if value and value[0] >= MAX_QUOTA:
+        found.append(f"Kontingent {value[0]} % (Grenze {MAX_QUOTA} %)")
+    if not value:
+        print("Hinweis: kein gültiger Kontingent-Messwert", file=sys.stderr)
+    if not lauf.build.is_dir():
+        found.append(f"{lauf.build} fehlt: ./aufgabe bau-anlegen")
+    else:
+        if run("git", "-C", lauf.build, "status", "--short").stdout:
+            found.append(f"{lauf.build} ist nicht leer")
+        found += setup_problems(lauf.repo, lauf.build)
+    long = too_long(lauf.repo, bead)
+    if lauf.flow == "materialize":
+        for line in long:
+            print(f"Hinweis (materialize soll teilen): {line}", file=sys.stderr)
+    else:
+        found += long
+    if run("git", "status", "--short", "--", lauf.dir.name + "/stand.md",
+           lauf.profile, cwd=DATEN).stdout:
+        found.append("stand.md oder Profil nicht gesichert: ./aufgabe stand-sichern")
+    if lauf.out.exists():
+        found.append(f"{lauf.out.name} besteht schon: nächste Nummer")
+    return found
+
+
+def lauf_starten(a):
+    """Alle Startprüfungen, dann Start; immer mit run_in_background (4h0v.4)."""
+    lauf = Lauf(a.A, a.LAUF)
+    if found := start_problems(lauf, a.VORGANG):
+        stop(*found)
+    argv = [str(KI_DEV), "-f", lauf.flow, "start", "--profile",
+            str(lauf.profile), "--run-id", lauf.name, a.VORGANG]
+    if a.trocken:
+        print("cd", lauf.repo, "&&", *argv)
+        return
+    # KI_DEV_CLAUDE_AUTH geht durch: API-Schlüssel je Aufruf wählbar (Mensch 8.12.).
+    env = dict(os.environ)
+    lauf.out.parent.mkdir(exist_ok=True)
+    with lauf.out.open("x") as out:
+        code = subprocess.call(
+            argv, cwd=lauf.repo, env=env, stdout=out, stderr=subprocess.STDOUT,
+        )
+    print(lauf.out.read_text()[-1500:])
+    sys.exit(code)
+
+
+def lauf_status(a):
+    """Stand des Laufs aus ki-dev und ob sein Prozess lebt (ws86.5)."""
+    lauf = Lauf(a.A, a.LAUF)
+    print(run(KI_DEV, "-f", lauf.flow, "status", lauf.name,
+              cwd=lauf.repo).stdout)
+    alive = processes(f"ki_dev.cli.*--run-id {lauf.name}( |$)")
+    print("Prozess läuft" if alive else "kein Prozess")
+
+
+def lauf_zeile(a):
+    """Zeile für den Commit nach dem Lauf (ws86.6)."""
+    lauf = Lauf(a.A, a.LAUF)
+    text = run(KI_DEV, "-f", lauf.flow, "status", lauf.name,
+               cwd=lauf.repo).stdout
+    data = json.loads(text[text.index("{"):])
+    profile = tomllib.loads(lauf.profile.read_text())
+    models = "/".join(
+        profile[r]["model"] for r in ("worker", "review") if r in profile
+    )
+    use = data["usage"]
+    value = quota()
+    print(f"Lauf {lauf.name} ({lauf.flow}): {models}, {use['calls']} Aufrufe, "
+          f"{use['cost_usd']:.2f} USD, {data['status']} in {data['state']}, "
+          f"Kontingent zuletzt {quota_text(value)}"
+          + (f"; {data['reason']}" if data.get("reason") else ""))
+
+
+def bau_entfernen(a):
+    """Bau und Branch löschen, nur wenn alles im Zielzweig ist (036d)."""
+    lauf = Lauf(a.A, a.LAUF)
+    if processes(f"ki_dev.cli.*/bau-{lauf.key}|ki_dev.cli.*profil-{lauf.key}[.]"):
+        stop("ein Lauf benutzt diesen Bau")
+    if run("git", "-C", lauf.build, "status", "--short").stdout:
+        stop(f"{lauf.build} ist nicht leer")
+    same = run("git", "-C", lauf.repo, "diff", "--quiet", lauf.ref,
+               lauf.branch, check=False).returncode == 0
+    open_ = [c for c in run("git", "-C", lauf.repo, "cherry", lauf.ref,
+                            lauf.branch).stdout.splitlines() if c[0] == "+"]
+    if open_ and not same:
+        stop(f"{lauf.branch} hat Arbeit, die {lauf.ref} fehlt", *open_)
+    # --force: nur für ignorierte Dateien (.ki-dev, .venv); oben geprüft
+    run("git", "-C", lauf.repo, "worktree", "remove", "--force", lauf.build)
+    run("git", "-C", lauf.repo, "branch", "-D", lauf.branch)
+    print(f"{lauf.build} und {lauf.branch} entfernt")
+
+
+def stand_sichern(a):
+    """Längen prüfen und nur die eigenen Pfade committen."""
+    if found := length_problems([f"{a.A}/stand.md", *LIMITS]):
+        stop(*found)
+    files = [f for p in ("*.md", "profil-*.toml") for f in (DATEN / a.A).glob(p)]
+    run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
+    run("git", "add", "--", *files, cwd=DATEN)
+    run("git", "commit", "-q", "-m", a.TEXT, "--", a.A, "auftraege.md", cwd=DATEN)
+    print(run("git", "log", "-1", "--format=%h %s", cwd=DATEN).stdout.strip()[:120])
+
+
+TASKS = {
+    "auftrag-anlegen": (auftrag_anlegen, ["NEU", "REPO", "ZIEL"]),
+    "verwalter-starten": (verwalter_starten, ["A"]),
+    "einlesen": (einlesen, ["A"]),
+    "einrichtung-pruefen": (einrichtung_pruefen, ["A", "REPO"]),
+    "vorgang-pruefen": (vorgang_pruefen, ["REPO", "VORGANG"]),
+    "kontingent": (kontingent, []),
+    "laeufe": (laeufe, []),
+    "profil-anlegen": (profil_anlegen, ["A", "LAUF", "VORGANG", "ZIEL"]),
+    "bau-anlegen": (bau_anlegen, ["A", "LAUF"]),
+    "lauf-starten": (lauf_starten, ["A", "LAUF", "VORGANG"]),
+    "lauf-status": (lauf_status, ["A", "LAUF"]),
+    "lauf-zeile": (lauf_zeile, ["A", "LAUF"]),
+    "bau-entfernen": (bau_entfernen, ["A", "LAUF"]),
+    "stand-sichern": (stand_sichern, ["A", "TEXT"]),
+    "befund-melden": (befund_melden, ["TITEL", "DATEI"]),
+    "transkript": (transkript, ["A", "SITZUNG"]),
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="aufgabe", metavar="AUFGABE")
+    for name, (func, args) in TASKS.items():
+        task = sub.add_parser(name, help=func.__doc__, description=func.__doc__)
+        for arg in args:
+            task.add_argument(arg)
+        if name == "lauf-starten":
+            task.add_argument("--trocken", action="store_true",
+                              help="nur prüfen und den Befehl zeigen")
+    args = parser.parse_args()
+    if not args.aufgabe:
+        parser.print_help()
+        return
+    if getattr(args, "A", None) and not (
+        (DATEN / ".git").exists() and (DATEN / args.A / "stand.md").is_file()
+    ):
+        stop(f"Auftrag {args.A}: {DATEN / args.A}/stand.md fehlt",
+             "oder der Datenordner ist kein Git-Repo",
+             "neu: ./aufgabe auftrag-anlegen")
+    TASKS[args.aufgabe][0](args)
+
+
+main()
