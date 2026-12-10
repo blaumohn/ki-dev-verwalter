@@ -44,6 +44,6 @@ Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und di
 
 ## Lesen und Antworten
 
-24. Token-sparsam lesen (Mensch 24.11.): gezielt mit jq, grep, sed -n, tail -c; was eine Entscheidung braucht, vollständig.
+24. Token-sparsam lesen, Wirkung geht vor Sparsamkeit (Mensch 24.11., 10.12.): laeufe.md, Abschnitt Lesen.
 25. Transkripte (`ki-dev/.local/var/transcripts`): Nachrichten des Menschen zuerst; ki-dev-Sitzungen (Projekt -workspace) und Doppel (`…-xxxxxxxx.jsonl`) auslassen; jüngere Aussage schlägt ältere.
 26. Antworten an den Menschen: deutsch, kurz, konkret, für jemanden ohne Kontext; keine Kürzel ohne Erklärung. Leitlinien des Ziel-Repos gelten.

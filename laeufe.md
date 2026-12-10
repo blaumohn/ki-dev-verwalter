@@ -15,3 +15,11 @@ Gilt für alle Verwalter (regeln.md, Regel 9). Handgriffe in handgriffe.md. Höc
 - Befund melden: `./aufgabe befund-melden TITEL DATEI --repo REPO`; ohne `--repo` ins ki-dev-Repo.
 - Keinen Vorgang in ein zweites bd kopieren; dort steht höchstens ein Verweis mit voller ID (das Präfix nennt das Repo, etwa `ki-dev-ablauf-gi1u`).
 - Warten über die Repo-Grenze als external-Abhängigkeit: im wartenden Repo `bd config set external_projects.<projekt> <pfad>` (Projektname klein geschrieben), dann `bd dep add <id> external:<projekt>:<fähigkeit>`. Im anderen Repo bekommt der liefernde Vorgang das Label `export:<fähigkeit>`; nach dem Schließen dort `bd ship <fähigkeit>`.
+
+## Lesen
+
+Regel 24 (Mensch 24.11., 10.12.).
+
+- 24a Gezielt suchen: Wer weiß, was er sucht, nutzt den Aufbau der Datei: jq für JSON und JSONL, XPath für HTML und XML, Überschriften für Markdown. Mit `grep -n` die Stelle finden, dann mit `sed -n` nur diesen Bereich lesen.
+- 24b Unbekanntes in Stücken: Ausgaben, deren Größe man nicht kennt, begrenzen (`head -c`, vorher `wc`). Das nächste Stück nur bei Bedarf holen, etwa mit `dd bs=N skip=K count=1` oder `tail -c`.
+- 24c Wirkung vor Sparsamkeit: Was eine Entscheidung oder Aussage trägt, vollständig lesen. Was nur aus Ausschnitten geschlossen ist, wird als Annahme genannt.
