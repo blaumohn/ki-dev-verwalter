@@ -69,6 +69,20 @@ lint:
 sub-agents. The manager first reads rules and state
 (`./aufgabe einlesen NAME`) and changes nothing until you confirm.
 
+## Where issues live
+
+An issue lives in the bd of the repo whose files it changes, a finding in
+the bd of the repo where its cause lies. Instead of a copy, a second bd
+holds at most a reference with the full ID.
+
+```sh
+./aufgabe befund-melden TITLE FILE --repo /path/to/repo   # without --repo: ki-dev
+```
+
+Waiting across repos uses the dependency
+`external:<project>:<capability>`. Setup and steps (in German):
+[laeufe.md](laeufe.md), section Ablage.
+
 ## What lives where
 
 | Place | Content |
@@ -85,8 +99,8 @@ is never pushed with this repo. Per job it holds a folder with
 `stand.md`, profiles and the worktrees of the target repo. Other
 location: `KI_DEV_VERWALTER_DATEN=/path`, for example
 `$XDG_STATE_HOME/ki-dev-verwalter`. If ki-dev is not in the neighbouring
-folder: `KI_DEV_REPO=/path/to/ki-dev` (only for `befund-melden` and
-`transkript`).
+folder: `KI_DEV_REPO=/path/to/ki-dev` (only for `befund-melden`
+without `--repo` and for `transkript`).
 
 The rules cite ki-dev issues by short id (`→ xwn7`) and decisions of the
 human by date (`Mensch 2.12.`).

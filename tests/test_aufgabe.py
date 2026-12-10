@@ -17,6 +17,7 @@ case "$*" in
     echo '{"lint.max-chars.description": 1, "lint.max-chars.design": 1,'
     echo ' "lint.max-chars.acceptance_criteria": 1, "lint.max-chars.notes": 1}' ;;
   *lint*) echo '{"results": []}' ;;
+  create*) pwd -P > "$HOME/bd-pwd"; echo '{"id": "x-1"}' ;;
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
 esac
 """
@@ -145,6 +146,37 @@ class Aufgabe(unittest.TestCase):
         text = self.tmp / "befund.md"
         text.write_text("Befund\n")
         self.assertIn("KI_DEV_REPO", self.halt("befund-melden", "Titel", text))
+
+    def befund(self):
+        text = self.tmp / "befund.md"
+        text.write_text("Befund\n")
+        return "befund-melden", "Titel", text
+
+    def bd_lief_in(self):
+        return Path((self.tmp / "bd-pwd").read_text().strip())
+
+    def test_befund_melden_mit_repo(self):
+        (self.repo / ".beads").mkdir()
+        out = self.ok(*self.befund(), "--repo", self.repo)
+        self.assertEqual(out, "x-1\n")
+        self.assertEqual(self.bd_lief_in(), self.repo)
+
+    def test_befund_melden_ohne_repo_nach_ki_dev(self):
+        out = self.ok(*self.befund(), KI_DEV_REPO=str(self.repo))
+        self.assertEqual(out, "x-1\n")
+        self.assertEqual(self.bd_lief_in(), self.repo)
+
+    def test_befund_melden_repo_ohne_git(self):
+        folder = self.tmp / "ohne-git"
+        (folder / ".beads").mkdir(parents=True)
+        err = self.halt(*self.befund(), "--repo", folder)
+        self.assertIn(str(folder), err)
+        self.assertFalse((self.tmp / "bd-pwd").exists())
+
+    def test_befund_melden_repo_ohne_beads(self):
+        err = self.halt(*self.befund(), "--repo", self.repo)
+        self.assertIn(str(self.repo), err)
+        self.assertFalse((self.tmp / "bd-pwd").exists())
 
 
 if __name__ == "__main__":

@@ -68,6 +68,20 @@ lint:
 Unter-Agenten. Der Verwalter liest zuerst Regeln und Stand
 (`./aufgabe einlesen NAME`) und ändert nichts, bis du bestätigst.
 
+## Wo Vorgänge liegen
+
+Ein Vorgang liegt im bd des Repos, dessen Dateien er ändert, ein Befund
+im bd des Repos seiner Ursache. Statt einer Kopie steht in einem zweiten
+bd höchstens ein Verweis mit voller ID.
+
+```sh
+./aufgabe befund-melden TITEL DATEI --repo /pfad/zum/repo   # ohne --repo: ki-dev
+```
+
+Gewartet wird über die Repo-Grenze mit der Abhängigkeit
+`external:<projekt>:<fähigkeit>`. Einrichtung und Schritte:
+[laeufe.md](laeufe.md), Abschnitt Ablage.
+
 ## Was wo liegt
 
 | Ort | Inhalt |
@@ -84,7 +98,8 @@ wird nie mit diesem Repo hochgeladen. Je Auftrag enthält er einen Ordner
 mit `stand.md`, Profilen und den Arbeitsbäumen des Ziel-Repos. Anderer
 Ort: `KI_DEV_VERWALTER_DATEN=/pfad`, zum Beispiel
 `$XDG_STATE_HOME/ki-dev-verwalter`. Liegt ki-dev nicht im Nachbarordner:
-`KI_DEV_REPO=/pfad/zu/ki-dev` (nur für `befund-melden` und `transkript`).
+`KI_DEV_REPO=/pfad/zu/ki-dev` (nur für `befund-melden`
+ohne `--repo` und für `transkript`).
 
 Die Regeln nennen Vorgänge von ki-dev mit Kurzkennung (`→ xwn7`) und
 Vorgaben mit Datum (`Mensch 2.12.`).

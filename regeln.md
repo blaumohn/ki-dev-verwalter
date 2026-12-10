@@ -24,7 +24,7 @@ Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und di
 10. Verwalter startet nur `./aufgabe verwalter-starten <a>`; das sperrt Unter-Agenten.
 11. stand.md vor jedem Start, nach Ende oder Halt eines Laufs und nach jeder Vorgabe des Menschen ersetzen und sichern; die Kompaktierung kommt unangekündigt. Inhalt: Auftrag, Arbeitsort, was jetzt ist (offener Lauf mit nächstem Befehl), Verweis auf den Plan, „Wartet auf den Menschen“, „Dem Menschen zu melden“ (leeren, sobald gelesen). Der Plan steht im Vorgangsgraphen (Abhängigkeit, Priorität, Notiz), auch für Vorgänge, die noch nicht materialisiert sind; Historie nur in Git. Jeder Verwalter räumt seinen Ordner selbst auf und hält ihn klein (Mensch 4.12.): Erledigtes und Überholtes bei jedem Sichern entfernen, alte Arbeitskopien und Dateien regelmäßig.
 12. Je Lauf ein Commit: `./aufgabe lauf-zeile`, dazu Vorgang, Ergebnis und Zahl der Halte.
-13. Ein Befund ist erst gemeldet, wenn er Vorgang oder Notiz an einem Vorgang ist: `./aufgabe befund-melden`. Befunde zu ki-dev gehen ins bd von ki-dev, von jedem Auftrag aus.
+13. Ein Befund ist erst gemeldet, wenn er Vorgang oder Notiz an einem Vorgang ist: `./aufgabe befund-melden`. Ablage von Vorgängen und Befunden: laeufe.md, Abschnitt Ablage.
 14. Selbst entscheiden statt warten, mit Beleg im Commit und unter „Dem Menschen zu melden“; fehlt eine Zustimmung, Unabhängiges anfangen. Nur der Mensch entscheidet: Grenzen, Hochladen, Löschen von Tests oder Doku, Widerspruch zu einer bestehenden ki-dev-Anforderung.
 15. Kompaktierung statt Sitzungswechsel; fehlt danach ein Detail: `./aufgabe transkript`, gezielt lesen.
 

@@ -9,7 +9,7 @@ das Profil ist A/profil-<k>.toml. k beginnt mit m, i oder r
 Orte: Skript, Regeln und Muster liegen in diesem Repo. Aufträge und Stand
 liegen im Datenordner, einem eigenen privaten Git-Repo: .local/var/verwalter
 in diesem Repo oder KI_DEV_VERWALTER_DATEN. Das ki-dev-Repo (für
-befund-melden und transkript) ist der Nachbarordner ki-dev oder KI_DEV_REPO.
+befund-melden ohne --repo und transkript) ist der Nachbarordner ki-dev oder KI_DEV_REPO.
 
 Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
 
@@ -331,13 +331,21 @@ def profil_anlegen(a):
 
 
 def befund_melden(a):
-    """Befund zu ki-dev als Vorgang (Label verwalter-befund); DATEI = Text."""
+    """Befund (Label verwalter-befund) ins bd von --repo oder ki-dev; DATEI = Text."""
     text = Path(a.DATEI).read_text()
     if not text.strip():
         stop(f"{a.DATEI} ist leer")
+    if a.repo is None:
+        repo = ki_dev_repo()
+    else:
+        repo = Path(a.repo).resolve()
+        if not (repo / ".git").exists():
+            stop(f"kein Git-Repo: {repo}")
+        if not (repo / ".beads").is_dir():
+            stop(f"kein bd-Speicher (.beads fehlt): {repo}")
     done = run("bd", "create", a.TITEL, "-t", "bug", "-p", "2",
                "-l", "verwalter-befund", "--body-file",
-               Path(a.DATEI).resolve(), "--json", cwd=ki_dev_repo())
+               Path(a.DATEI).resolve(), "--json", cwd=repo)
     data = json.loads(done.stdout)
     print((data[0] if isinstance(data, list) else data)["id"])
 
@@ -504,6 +512,9 @@ def main():
         if name == "lauf-starten":
             task.add_argument("--trocken", action="store_true",
                               help="nur prüfen und den Befehl zeigen")
+        if name == "befund-melden":
+            task.add_argument("--repo", metavar="REPO",
+                              help="Repo der Ursache; ohne Angabe ki-dev")
     args = parser.parse_args()
     if not args.aufgabe:
         parser.print_help()
