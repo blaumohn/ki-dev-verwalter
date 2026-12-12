@@ -35,6 +35,8 @@ timeout_s = 1800
 
 [flow_limits]
 changes_rounds = 2
+named_files_justify = 15
+named_files_split = 21
 
 [limits]
 min_remaining_percent = 25

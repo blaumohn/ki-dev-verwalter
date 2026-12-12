@@ -6,6 +6,7 @@ Aufruf: python3 -m unittest discover tests
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -316,6 +317,15 @@ class Aufgabe(unittest.TestCase):
         err = self.halt(*self.befund(), "--repo", self.repo)
         self.assertIn(str(self.repo), err)
         self.assertFalse((self.tmp / "bd-pwd").exists())
+
+
+class MaterializeMuster(unittest.TestCase):
+    def test_flow_limits_schwellen(self):
+        with open(SCRIPT.parent / "muster/materialize.toml", "rb") as f:
+            limits = tomllib.load(f)["flow_limits"]
+        self.assertEqual(limits.get("named_files_justify"), 15)
+        self.assertEqual(limits.get("named_files_split"), 21)
+        self.assertEqual(limits.get("changes_rounds"), 2)
 
 
 if __name__ == "__main__":
