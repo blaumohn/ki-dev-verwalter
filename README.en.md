@@ -31,6 +31,7 @@ use; they show where ki-dev still gets in the way.
 |---|---|
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status` |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
+| `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree` |
 | `kontingent`, `laeufe` | still bypass ki-dev: read its run data and the process list |
 

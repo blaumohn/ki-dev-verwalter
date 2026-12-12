@@ -29,6 +29,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 |---|---|
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
+| `vorgang-pruefen`, `lauf-starten` (nur implement) | rufen `python -m ki_dev.source_citations` der aktiven ki-dev-Installation auf (Quellenverweise) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree` |
 | `kontingent`, `laeufe` | noch an ki-dev vorbei: lesen dessen Laufdaten und die Prozessliste |
 

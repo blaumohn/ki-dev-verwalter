@@ -21,6 +21,18 @@ case "$*" in
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
 esac
 """
+# python neben der aufgelösten ki-dev-Startdatei: Spur, SC_JSON, SC_EXIT
+PYTHON = """#!/bin/sh
+{ pwd -P; echo "$*"; } > "$HOME/sc-aufruf"
+[ -n "$SC_JSON" ] || echo "Traceback (most recent call last): Absturz" >&2
+printf '%s\\n' "$SC_JSON"
+exit "${SC_EXIT:-0}"
+"""
+TABLE = "[tool.ki-dev.source_citations]\nfiles = []\n"
+LEER = '{"findings": [], "inventory": {"invalid": []}, "beads_read": true}'
+BEFUND = ('{"findings": [{"place": "x-7 design", "rule": "ref-form", '
+          '"match": "aufgabe#L9999", "use": "Zeile prüfen"}], '
+          '"inventory": {"invalid": []}, "beads_read": true}')
 
 
 class Aufgabe(unittest.TestCase):
@@ -46,6 +58,22 @@ class Aufgabe(unittest.TestCase):
         (self.repo / "datei.txt").write_text("x\n")
         self.git(self.repo, "add", ".")
         self.git(self.repo, "commit", "-q", "-m", "Anfang")
+
+    def ki_dev(self):
+        """~/.local/bin/ki-dev als Symlink auf venv/bin/ki-dev, python daneben."""
+        venv = self.tmp / "ki-dev-inst/current/venv/bin"
+        venv.mkdir(parents=True)
+        (venv / "ki-dev").write_text("#!/bin/sh\nexit 99\n")
+        (venv / "python").write_text(PYTHON)
+        for name in ("ki-dev", "python"):
+            (venv / name).chmod(0o755)
+        (self.tmp / ".local/bin").mkdir(parents=True)
+        (self.tmp / ".local/bin/ki-dev").symlink_to(venv / "ki-dev")
+        return venv / "python"
+
+    def aufruf(self):
+        file = self.tmp / "sc-aufruf"
+        return file.read_text().splitlines() if file.exists() else None
 
     def git(self, cwd, *argv):
         done = subprocess.run(["git", "-C", str(cwd), *argv], env=self.env,
@@ -141,6 +169,117 @@ class Aufgabe(unittest.TestCase):
                       out)
         self.ok("bau-entfernen", "probe", lauf)
         self.assertFalse(build.exists())
+
+    def test_vorgang_pruefen_ohne_tabelle(self):
+        self.ki_dev()
+        for content in (None, "[tool.anderes]\nx = 1\n"):
+            if content:
+                (self.repo / "pyproject.toml").write_text(content)
+            done = self.run_task("vorgang-pruefen", self.repo, "bd-1")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            lines = done.stderr.splitlines()
+            self.assertEqual(len(lines), 1, done.stderr)
+            self.assertIn("ohne tool.ki-dev.source_citations", lines[0])
+            self.assertIsNone(self.aufruf())
+
+    def test_vorgang_pruefen_mit_tabelle(self):
+        python = self.ki_dev()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        self.ok("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER)
+        where, args = self.aufruf()
+        self.assertEqual(Path(where), self.repo)
+        self.assertEqual(args, "-I -m ki_dev.source_citations --json")
+        self.assertTrue(python.is_file())
+
+    def test_vorgang_pruefen_befund(self):
+        self.ki_dev()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=BEFUND,
+                        SC_EXIT="1")
+        self.assertIn("x-7 design", err)
+        self.assertIn("aufgabe#L9999", err)
+
+    def test_vorgang_pruefen_ungueltige_verweise(self):
+        self.ki_dev()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        data = ('{"findings": [], "inventory": {"invalid": ["fehlt.md#L3"]}, '
+                '"beads_read": true}')
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=data,
+                        SC_EXIT="1")
+        self.assertIn("ungültige Verweise", err)
+        self.assertIn("fehlt.md#L3", err)
+
+    def test_vorgang_pruefen_ohne_json(self):
+        self.ki_dev()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        for code in ("1", "0", "2"):
+            err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON="",
+                            SC_EXIT=code)
+            self.assertIn("gescheitert", err)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON="kein json")
+        self.assertIn("gescheitert", err)
+
+    def test_vorgang_pruefen_bd_nicht_lesbar(self):
+        self.ki_dev()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        data = LEER.replace('"beads_read": true', '"beads_read": false')
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=data,
+                        SC_EXIT="0")
+        self.assertIn("bd nicht lesbar", err)
+
+    def test_vorgang_pruefen_ohne_interpreter(self):
+        python = self.ki_dev()
+        python.unlink()
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER)
+        self.assertIn(str(python), err)
+
+    def test_vorgang_pruefen_ohne_startdatei(self):
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER)
+        self.assertIn(str(self.tmp / ".local/bin/ki-dev"), err)
+
+    def test_vorgang_pruefen_kaputtes_toml(self):
+        self.ki_dev()
+        (self.repo / "pyproject.toml").write_text("[tool.ki-dev\n")
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER)
+        self.assertIn("kein gültiges TOML", err)
+        self.assertIsNone(self.aufruf())
+
+    def lauf_mit_tabelle(self, lauf):
+        """Auftrag, Tabelle auf dem Zielzweig, Profil, Bau für LAUF."""
+        self.ki_dev()
+        self.create()
+        ziel = self.data / "probe/ziel"
+        (ziel / "pyproject.toml").write_text(TABLE)
+        self.git(ziel, "add", "pyproject.toml")
+        self.git(ziel, "commit", "-q", "-m", "Tabelle")
+        self.ok("profil-anlegen", "probe", lauf, "bd-1", "ki-dev-ziel-probe")
+        self.ok("stand-sichern", "probe", "Vor Start")
+        self.ok("bau-anlegen", "probe", lauf)
+        build = self.data / f"probe/bau-{lauf.split('-')[1]}"
+        self.assertTrue((build / "pyproject.toml").is_file())
+        self.assertEqual(self.git(build, "status", "--short"), "")
+        return build
+
+    def test_lauf_starten_implement_befund(self):
+        build = self.lauf_mit_tabelle("probe-ix2-1")
+        done = self.run_task("lauf-starten", "--trocken", "probe", "probe-ix2-1",
+                             "bd-1", SC_JSON=BEFUND, SC_EXIT="1")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("HALT:", done.stderr)
+        self.assertIn("x-7 design", done.stderr)
+        self.assertIn("aufgabe#L9999", done.stderr)
+        self.assertNotIn("start --profile", done.stdout)
+        self.assertEqual(Path(self.aufruf()[0]), build)
+
+    def test_lauf_starten_materialize_ohne_quellenpruefung(self):
+        lauf = "probe-mx2-1"
+        self.lauf_mit_tabelle(lauf)
+        out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                      SC_JSON=BEFUND, SC_EXIT="1")
+        self.assertIn("-f materialize start --profile", out)
+        self.assertIsNone(self.aufruf())
 
     def test_befund_melden_ohne_ki_dev_repo(self):
         text = self.tmp / "befund.md"

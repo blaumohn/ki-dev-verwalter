@@ -15,7 +15,7 @@ Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
 
 Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   1. einrichtung-pruefen A REPO      einmal je Auftrag
-  2. vorgang-pruefen REPO VORGANG
+  2. vorgang-pruefen REPO VORGANG    Feldlängen und Quellenverweise
   3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen
   4. stand-sichern A TEXT            stand.md vorher ersetzen
   5. bau-anlegen A LAUF
@@ -150,6 +150,49 @@ def too_long(repo, bead):
         for f in item.get("too_long") or []:
             found.append(f"{bead} {f['field']}: {f['chars']} statt "
                          f"{f['max']}. {f.get('hint', '')}")
+    return found
+
+
+def citation_problems(repo):
+    """Befunde von ki_dev.source_citations der aktiven ki-dev-Installation (dtd).
+
+    Ohne Tabelle tool.ki-dev.source_citations nur ein Hinweis. Was nicht
+    geprüft wurde, ist ein Befund: nicht Ausgeführtes gilt nie als bestanden.
+    """
+    file = repo / "pyproject.toml"
+    try:
+        data = tomllib.loads(file.read_text()) if file.is_file() else {}
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as error:
+        return [f"{file}: kein gültiges TOML ({error})"]
+    table = data.get("tool")
+    table = table.get("ki-dev") if isinstance(table, dict) else None
+    if not isinstance(table, dict) or "source_citations" not in table:
+        print(f"Hinweis: {repo} ohne tool.ki-dev.source_citations, "
+              "Quellenverweise ungeprüft", file=sys.stderr)
+        return []
+    if not KI_DEV.exists():
+        return [f"ki-dev-Startdatei fehlt: {KI_DEV}"]
+    python = KI_DEV.resolve().parent / "python"
+    if not python.is_file():
+        return [f"ki-dev-Interpreter fehlt: {python}"]
+    done = run(python, "-I", "-m", "ki_dev.source_citations", "--json",
+               cwd=repo, check=False)
+    try:
+        result = json.loads(done.stdout)
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-5:])
+        return [f"Prüfung gescheitert (Quellenverweise) in {repo} "
+                + f"(Exit {done.returncode}): {tail or 'keine Ausgabe'}"]
+    found = []
+    if result.get("beads_read") is not True:
+        found.append(f"Quellenprüfung in {repo}: bd nicht lesbar, Vorgänge ungeprüft")
+    for f in result.get("findings") or []:
+        found.append(f"Quellenverweis {f.get('place')}: {f.get('rule')}, "
+                     f"{f.get('match')!r}. {f.get('use', '')}")
+    if invalid := (result.get("inventory") or {}).get("invalid"):
+        found.append("ungültige Verweise: " + ", ".join(map(str, invalid)))
     return found
 
 
@@ -288,10 +331,12 @@ def einrichtung_pruefen(a):
 
 
 def vorgang_pruefen(a):
-    """Vorgang: kein Feld über der Grenze (xwn7, iuua)."""
-    if found := too_long(a.REPO, a.VORGANG):
+    """Vorgang: kein Feld über der Grenze, Quellenverweise gültig (xwn7, iuua, dtd)."""
+    found = too_long(a.REPO, a.VORGANG)
+    found += citation_problems(Path(a.REPO).resolve())
+    if found:
         stop(*found)
-    print("kein Feld zu lang")
+    print("kein Feld zu lang, Quellenverweise geprüft oder ohne Tabelle")
 
 
 def kontingent(a):
@@ -388,6 +433,8 @@ def start_problems(lauf, bead):
         if run("git", "-C", lauf.build, "status", "--short").stdout:
             found.append(f"{lauf.build} ist nicht leer")
         found += setup_problems(lauf.repo, lauf.build)
+        if lauf.flow == "implement":  # nur dessen Vorlauf prüft die Verweise
+            found += citation_problems(lauf.build)
     long = too_long(lauf.repo, bead)
     if lauf.flow == "materialize":
         for line in long:
