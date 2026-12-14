@@ -55,6 +55,8 @@ LIMITS = {
 STAND_LIMIT = 5000
 MAX_QUOTA = 70
 SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
+VERWALTER_MODELL = "claude-opus-5-5"  # voller Name, kein Alias (04l)
+VERWALTER_AUFWAND = "high"
 FIELDS = ("description", "design", "acceptance_criteria", "notes")
 
 
@@ -238,11 +240,15 @@ def length_problems(names):
 
 
 def verwalter_starten(a):
-    """Claude als Verwalter starten, Unter-Agenten gesperrt (ws86)."""
+    """Claude als Verwalter starten, Unter-Agenten gesperrt (ws86),
+    Modell {modell}, Aufwand {aufwand} (04l)."""
     os.chdir(ROOT)
     outside = [] if DATEN.is_relative_to(ROOT) else ["--add-dir", str(DATEN)]
-    os.execvp("claude", [
+    # CLAUDE_CODE_EFFORT_LEVEL hätte Vorrang vor --effort; --model genügt.
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_EFFORT_LEVEL"}
+    os.execvpe("claude", [
         "claude", f"--disallowedTools={SUBAGENT_TOOLS}", *outside,
+        "--model", VERWALTER_MODELL, "--effort", VERWALTER_AUFWAND,
         f"Du bist der ki-dev-Verwalter {a.A}. Führe zuerst "
         f"./aufgabe einlesen {a.A} aus und folge den "
         "Regeln. Deine erste Antwort ist nur eine Übersicht für jemanden "
@@ -251,7 +257,11 @@ def verwalter_starten(a):
         "was läuft, was du als Nächstes tust und was ich entscheiden "
         "muss. Ändere und starte nichts, bis ich bestätige oder ergänze; "
         "halte Ergänzungen zuerst in stand.md fest.",
-    ])
+    ], env)
+
+
+verwalter_starten.__doc__ = verwalter_starten.__doc__.format(
+    modell=VERWALTER_MODELL, aufwand=VERWALTER_AUFWAND)
 
 
 def einlesen(a):

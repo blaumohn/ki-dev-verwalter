@@ -29,6 +29,13 @@ PYTHON = """#!/bin/sh
 printf '%s\\n' "$SC_JSON"
 exit "${SC_EXIT:-0}"
 """
+# claude-Attrappe: Argumente durch Nullzeichen getrennt, dazu der Aufwand
+CLAUDE = """#!/bin/sh
+printf '%s\\0' "$@" > "$HOME/claude-aufruf"
+printf '%s' "$CLAUDE_CODE_EFFORT_LEVEL" > "$HOME/claude-aufwand"
+printf '%s' "$ANTHROPIC_MODEL" > "$HOME/claude-modell-env"
+exit 0
+"""
 TABLE = "[tool.ki-dev.source_citations]\nfiles = []\n"
 LEER = '{"findings": [], "inventory": {"invalid": []}, "beads_read": true}'
 BEFUND = ('{"findings": [{"place": "x-7 design", "rule": "ref-form", '
@@ -317,6 +324,49 @@ class Aufgabe(unittest.TestCase):
         err = self.halt(*self.befund(), "--repo", self.repo)
         self.assertIn(str(self.repo), err)
         self.assertFalse((self.tmp / "bd-pwd").exists())
+
+    def verwalter(self, **env):
+        """verwalter-starten mit claude-Attrappe; gibt Argumente und Aufwand."""
+        (self.tmp / "bin/claude").write_text(CLAUDE)
+        (self.tmp / "bin/claude").chmod(0o755)
+        self.create()
+        self.ok("verwalter-starten", "probe", **env)
+        args = (self.tmp / "claude-aufruf").read_text().split("\0")
+        self.assertEqual(args.pop(), "")
+        return args, (self.tmp / "claude-aufwand").read_text()
+
+    def paar(self, args, flag, value):
+        self.assertIn(flag, args)
+        self.assertEqual(args[args.index(flag) + 1], value, args)
+
+    def test_verwalter_starten_modell_und_aufwand(self):
+        args, _ = self.verwalter()
+        self.paar(args, "--model", "claude-opus-5-5")
+        self.paar(args, "--effort", "high")
+        self.assertIn("--disallowedTools=Agent,Workflow,Task", args)
+        self.assertTrue(args[-1].startswith("Du bist der ki-dev-Verwalter probe"),
+                        args[-1])
+
+    def test_verwalter_starten_modell_aus_umgebung_zaehlt_nicht(self):
+        args, _ = self.verwalter(ANTHROPIC_MODEL="claude-fable-5-2")
+        self.paar(args, "--model", "claude-opus-5-5")
+        self.assertFalse(any("claude-fable-5-2" in arg for arg in args), args)
+        self.assertEqual((self.tmp / "claude-modell-env").read_text(),
+                         "claude-fable-5-2")
+
+    def test_verwalter_starten_aufwand_aus_umgebung_zaehlt_nicht(self):
+        args, effort = self.verwalter(CLAUDE_CODE_EFFORT_LEVEL="low")
+        self.assertIn(effort, ("", "high"))
+        self.paar(args, "--effort", "high")
+
+    def test_verwalter_starten_hilfe_nennt_modell_und_aufwand(self):
+        for out in (self.ok("verwalter-starten", "--help"), self.ok()):
+            flat = "".join(out.split())
+            self.assertIn("claude-opus-5-5", flat)
+            self.assertIn("Aufwandhigh", flat)
+
+    def test_verwalter_modell_steht_einmal_im_skript(self):
+        self.assertEqual(SCRIPT.read_text().count("claude-opus-5-5"), 1)
 
 
 class MaterializeMuster(unittest.TestCase):
