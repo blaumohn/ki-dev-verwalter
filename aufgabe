@@ -135,6 +135,22 @@ def quota():
     return None
 
 
+def quota_last():
+    """Jüngste Messung, auch aus einem abgelaufenen Fenster (dann
+    Prozent, Rücksetzzeit, Messzeit) oder None. Nur zur Anzeige."""
+    files = sorted(
+        RUNS.glob("*/*/quota/*.json"), key=lambda f: f.stat().st_mtime,
+    )
+    for file in reversed(files):
+        try:
+            data = json.loads(file.read_text())
+            return (data["used_percent"], data["resets_at"],
+                    file.stat().st_mtime)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 def quota_text(value):
     if not value:
         return "kein gültiger Messwert"
@@ -342,7 +358,16 @@ def vorgang_pruefen(a):
 def kontingent(a):
     """Jüngster Messwert des 5-h-Fensters (payo)."""
     value = quota()
-    print(quota_text(value))
+    if value:
+        print(quota_text(value))
+        return
+    last = quota_last()
+    if not last:
+        print("kein Messwert")
+        return
+    reset, seen = (time.strftime("%H:%M", time.localtime(v)) for v in last[1:])
+    print(f"kein Messwert im laufenden Fenster; Fenster seit {reset} "
+          f"zurückgesetzt; letzte Messung {last[0]:.0f} % (gemessen {seen})")
 
 
 def laeufe(a):
