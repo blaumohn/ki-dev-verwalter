@@ -13,6 +13,9 @@ befund-melden ohne --repo und transkript) ist der Nachbarordner ki-dev oder KI_D
 
 Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
 
+Jede Aufgabe außer verwalter-starten prüft in einer Claude-Sitzung zuerst
+Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
+
 Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   1. einrichtung-pruefen A REPO      einmal je Auftrag
   2. vorgang-pruefen REPO VORGANG    Feldlängen und Quellenverweise
@@ -28,6 +31,7 @@ Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -57,11 +61,87 @@ MAX_QUOTA = 70
 SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
 VERWALTER_MODELL = "claude-opus-5-5"  # voller Name, kein Alias (04l)
 VERWALTER_AUFWAND = "high"
+SITZUNG_WARTEN = 15  # Sekunden; KI_DEV_VERWALTER_SITZUNG_WARTEN (ud5)
+SITZUNG_ENDE = 256 * 1024  # nur so viel vom Ende der Rohdatei lesen
 FIELDS = ("description", "design", "acceptance_criteria", "notes")
 
 
 def stop(*lines):
     sys.exit("HALT: " + "\n      ".join(lines))
+
+
+def sitzung_warten():
+    value = os.environ.get("KI_DEV_VERWALTER_SITZUNG_WARTEN")
+    if value is None:
+        return SITZUNG_WARTEN
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if math.isfinite(seconds):
+        return seconds
+    stop(f"KI_DEV_VERWALTER_SITZUNG_WARTEN={value!r}: keine Zahl (Sekunden)")
+
+
+def sitzung_zeile(path):
+    """Jüngste echte assistant-Zeile aus dem Ende der Rohdatei oder None."""
+    try:
+        with path.open("rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            start = max(0, size - SITZUNG_ENDE)
+            f.seek(start)
+            lines = f.read().decode(errors="replace").split("\n")
+    except OSError:
+        return None
+    if start:
+        lines = lines[1:]  # erste Zeile ist angeschnitten
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("type") != "assistant":
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict):
+            continue
+        model = message.get("model")
+        if model and model != "<synthetic>":
+            return entry
+    return None
+
+
+def sitzung_problems():
+    """Modell und Stärke der eigenen Claude-Sitzung gegen den Sollwert (ud5)."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        if os.environ.get("CLAUDECODE"):
+            return ["Claude-Sitzung ohne CLAUDE_CODE_SESSION_ID: "
+                    "Modell nicht feststellbar"]
+        return []
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    pattern = config / "projects" / "*" / f"{sid}.jsonl"
+    deadline = time.monotonic() + sitzung_warten()
+    while True:
+        files = sorted(config.glob(f"projects/*/{sid}.jsonl"))
+        entry = next(filter(None, map(sitzung_zeile, files)), None)
+        if entry or time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
+    if not files:
+        return [f"Rohdatei der Sitzung {sid} fehlt: {pattern}",
+                "Modell der Sitzung nicht feststellbar"]
+    if not entry or not entry.get("effort"):
+        return ["Modell der Sitzung nicht feststellbar: keine assistant-Zeile "
+                f"mit Modell und Stärke am Ende von {files[0]}"]
+    model, effort = entry["message"]["model"], entry["effort"]
+    if model != VERWALTER_MODELL or effort != VERWALTER_AUFWAND:
+        return [f"Verwaltersitzung: Modell {model}, Stärke {effort}; "
+                f"Soll {VERWALTER_MODELL}, {VERWALTER_AUFWAND}",
+                f"Abhilfe: in der Sitzung /model auf Opus und Stärke "
+                f"{VERWALTER_AUFWAND} stellen oder den Verwalter neu starten "
+                "(./aufgabe verwalter-starten A)"]
+    return []
 
 
 def place(name):
@@ -607,6 +687,8 @@ def main():
         stop(f"Auftrag {args.A}: {DATEN / args.A}/stand.md fehlt",
              "oder der Datenordner ist kein Git-Repo",
              "neu: ./aufgabe auftrag-anlegen")
+    if args.aufgabe != "verwalter-starten" and (found := sitzung_problems()):
+        stop(*found)
     TASKS[args.aufgabe][0](args)
 
 

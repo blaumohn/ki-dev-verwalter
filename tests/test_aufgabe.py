@@ -3,9 +3,11 @@
 Aufruf: python3 -m unittest discover tests
 """
 
+import json
 import os
 import subprocess
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -367,6 +369,150 @@ class Aufgabe(unittest.TestCase):
 
     def test_verwalter_modell_steht_einmal_im_skript(self):
         self.assertEqual(SCRIPT.read_text().count("claude-opus-5-5"), 1)
+
+    # Sitzungsprüfung (ud5): erfundene Rohdatei, claude wird nicht gestartet
+
+    SID = "0f0e0d0c-sitzung"
+
+    def zeile(self, model, effort="high", typ="assistant"):
+        entry = {"type": typ, "requestedModel": model,
+                 "message": {"model": model, "role": "assistant"}}
+        if effort is not None:
+            entry["effort"] = effort
+        return json.dumps(entry)
+
+    def rohdatei(self, *lines, vorne=""):
+        path = self.tmp / ".claude/projects/x" / f"{self.SID}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(vorne + "".join(line + "\n" for line in lines))
+        return path
+
+    def sitzung(self, warten="0", **env):
+        return {"CLAUDE_CODE_SESSION_ID": self.SID, "CLAUDECODE": "1",
+                "KI_DEV_VERWALTER_SITZUNG_WARTEN": warten, **env}
+
+    def test_sitzung_opus_high_laeuft(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-opus-5-5"))
+        out = self.ok("einlesen", "probe", **self.sitzung())
+        self.assertIn("##### regeln.md", out)
+
+    def test_sitzung_haiku_haelt(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        done = self.run_task("einlesen", "probe", **self.sitzung())
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("HALT:", done.stderr)
+        self.assertIn("claude-haiku-5-5", done.stderr)
+        self.assertIn("claude-opus-5-5", done.stderr)
+        self.assertNotIn("#####", done.stdout + done.stderr)
+
+    def test_sitzung_staerke_medium_haelt(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-opus-5-5", "medium"))
+        err = self.halt("einlesen", "probe", **self.sitzung())
+        self.assertIn("medium", err)
+        self.assertIn("high", err)
+
+    def test_sitzung_wechsel_wird_erkannt(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-opus-5-5"), self.zeile("x", typ="user"),
+                      self.zeile("claude-haiku-5-5"))
+        self.assertIn("claude-haiku-5-5",
+                      self.halt("einlesen", "probe", **self.sitzung()))
+
+    def test_sitzung_zeilentrenner_im_text(self):
+        self.create()
+        haiku = json.loads(self.zeile("claude-haiku-5-5"))
+        haiku["message"]["content"] = "a\u2028b\x85c"
+        self.rohdatei(self.zeile("claude-opus-5-5"),
+                      json.dumps(haiku, ensure_ascii=False))
+        self.assertIn("claude-haiku-5-5",
+                      self.halt("einlesen", "probe", **self.sitzung()))
+
+    def test_sitzung_ungueltige_wartezeit(self):
+        self.create()
+        for value in ("x", "nan"):
+            self.assertIn("KI_DEV_VERWALTER_SITZUNG_WARTEN", self.halt(
+                "einlesen", "probe", **self.sitzung(value)))
+
+    def test_sitzung_synthetic_zaehlt_nicht(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-opus-5-5"),
+                      self.zeile("<synthetic>", effort=None))
+        self.ok("einlesen", "probe", **self.sitzung())
+
+    def test_sitzung_lauf_starten_trocken_haelt(self):
+        self.create()
+        lauf = "probe-ix1-1"
+        self.ok("profil-anlegen", "probe", lauf, "bd-1", "ki-dev-ziel-probe")
+        self.ok("stand-sichern", "probe", "Vor Start")
+        self.ok("bau-anlegen", "probe", lauf)
+        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                             **self.sitzung())
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("HALT:", done.stderr)
+        self.assertIn("claude-haiku-5-5", done.stderr)
+        self.assertNotIn("start --profile", done.stdout + done.stderr)
+
+    def test_sitzung_ohne_rohdatei_wartet_und_haelt(self):
+        self.create()
+        begin = time.monotonic()
+        err = self.halt("einlesen", "probe", **self.sitzung("1"))
+        self.assertGreaterEqual(time.monotonic() - begin, 1)
+        self.assertIn(self.SID, err)
+
+    def test_sitzung_ohne_echte_zeile_haelt(self):
+        self.create()
+        self.rohdatei(self.zeile("x", typ="user"),
+                      self.zeile("<synthetic>", effort=None))
+        self.assertIn("Modell der Sitzung nicht feststellbar",
+                      self.halt("einlesen", "probe", **self.sitzung()))
+
+    def test_sitzung_claudecode_ohne_id_haelt(self):
+        self.create()
+        self.assertIn("CLAUDE_CODE_SESSION_ID",
+                      self.halt("einlesen", "probe", CLAUDECODE="1"))
+
+    def test_sitzung_ohne_angaben_entfaellt_still(self):
+        self.create()
+        done = self.run_task("einlesen", "probe")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stderr, "")
+        self.assertIn("##### regeln.md", done.stdout)
+
+    def test_sitzung_grosse_rohdatei_liest_nur_ende(self):
+        self.create()
+        fill = self.zeile("claude-haiku-5-5") + " " * 997 + "\n"
+        path = self.rohdatei(self.zeile("claude-opus-5-5"),
+                             vorne=fill * 300)
+        self.assertGreater(path.stat().st_size, 256 * 1024)
+        self.ok("einlesen", "probe", **self.sitzung())
+
+    def test_sitzung_verwalter_starten_ohne_pruefung(self):
+        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        args, _ = self.verwalter(**self.sitzung())
+        self.paar(args, "--model", "claude-opus-5-5")
+
+    def test_sitzung_rohdatei_erscheint_spaeter(self):
+        self.create()
+        proc = subprocess.Popen(
+            [str(SCRIPT), "einlesen", "probe"], text=True,
+            env={**self.env, **self.sitzung("10")},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(0.5)
+        self.rohdatei(self.zeile("claude-opus-5-5"))
+        out, err = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("##### regeln.md", out)
+
+    def test_sitzung_falsches_modell_haelt_ohne_warten(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        begin = time.monotonic()
+        self.halt("einlesen", "probe", **self.sitzung("10"))
+        self.assertLess(time.monotonic() - begin, 5)
 
 
 class MaterializeMuster(unittest.TestCase):
