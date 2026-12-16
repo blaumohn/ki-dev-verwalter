@@ -30,6 +30,7 @@ Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
 """
 
 import argparse
+import fcntl
 import json
 import math
 import os
@@ -199,6 +200,33 @@ def processes(pattern):
     found = run("pgrep", "-fl", pattern, check=False).stdout.splitlines()
     own = {str(os.getpid()), str(os.getppid())}
     return [line for line in found if line.split()[0] not in own]
+
+
+def held_runs(pattern=None):
+    """Lauf-IDs, deren Sperre RUNS/*/.<id>.lock ein lebender Prozess hält (xkr).
+
+    Jede Sperre außer .usage.lock ist ein Lauf, auch mit freier ID. Mit
+    pattern nur IDs, die re.fullmatch trifft. Die Datei wird nur gelesen,
+    nie angelegt; ohne Halter ist sie frei (Lauf beendet oder mit kill -9).
+    """
+    held = set()
+    for file in RUNS.glob("*/.*.lock"):
+        run_id = file.name[1:-len(".lock")]
+        if file.name == ".usage.lock" or (
+            pattern is not None and not re.fullmatch(pattern, run_id)
+        ):
+            continue
+        try:
+            with file.open("r") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.add(run_id)
+                else:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+        except FileNotFoundError:
+            continue
+    return sorted(held)
 
 
 def quota():
@@ -461,12 +489,14 @@ def kontingent(a):
 
 
 def laeufe(a):
-    """Alle laufenden ki-dev-Läufe, Runtime-Neubauten, Image-Bauten (erc9)."""
-    lines = processes("ki_dev.cli|setup-runtime|agent-container build")
-    for line in lines:
-        match = re.search(r"--run-id (\S+)", line)
-        print(match[1] if match else line[:150])
-    if not lines:
+    """Läufe mit gehaltener Sperre, Runtime-Neubauten, Image-Bauten (erc9, xkr)."""
+    runs = held_runs()
+    builds = processes("setup-runtime|agent-container build")  # bis V1 per pgrep
+    for run_id in runs:
+        print(run_id)
+    for line in builds:
+        print(line[:150])
+    if not runs and not builds:
         print("nichts läuft")
 
 
@@ -534,8 +564,8 @@ def start_problems(lauf, bead):
     found = []
     if processes("setup-runtime|agent-container build"):
         found.append("Runtime oder Image wird gerade gebaut")
-    own = str(lauf.dir).replace(".", "[.]")
-    if processes(f"ki_dev.cli.*{own}/profil-"):
+    prefix = re.escape(lauf.name.split("-")[0])
+    if held_runs(prefix + r"-[mir][a-z0-9]+-\d+"):
         found.append(f"Auftrag {lauf.dir.name} hat schon einen Lauf")
     value = quota()
     if value and value[0] >= MAX_QUOTA:
@@ -590,7 +620,7 @@ def lauf_status(a):
     lauf = Lauf(a.A, a.LAUF)
     print(run(KI_DEV, "-f", lauf.flow, "status", lauf.name,
               cwd=lauf.repo).stdout)
-    alive = processes(f"ki_dev.cli.*--run-id {lauf.name}( |$)")
+    alive = held_runs(re.escape(lauf.name))
     print("Prozess läuft" if alive else "kein Prozess")
 
 
@@ -615,7 +645,8 @@ def lauf_zeile(a):
 def bau_entfernen(a):
     """Bau und Branch löschen, nur wenn alles im Zielzweig ist (036d)."""
     lauf = Lauf(a.A, a.LAUF)
-    if processes(f"ki_dev.cli.*/bau-{lauf.key}|ki_dev.cli.*profil-{lauf.key}[.]"):
+    prefix = lauf.name.split("-")[0]
+    if held_runs(re.escape(f"{prefix}-{lauf.key}") + r"-\d+"):
         stop("ein Lauf benutzt diesen Bau")
     if run("git", "-C", lauf.build, "status", "--short").stdout:
         stop(f"{lauf.build} ist nicht leer")
