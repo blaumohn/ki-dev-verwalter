@@ -184,20 +184,6 @@ class Laufsperre(unittest.TestCase):
         lines = self.ok("laeufe").splitlines()
         self.assertEqual(lines, ["probe-ix1-1", "version-fix", "zweit-mx3-2"])
 
-    # AC6: Bauten weiter per pgrep; Attrappe statt echtem setup-runtime-Prozess,
-    # der echte Verwalter auf dem Host anhalten würde
-    def test_laeufe_meldet_bauten_weiter(self):
-        bau = "4711 python3 setup-runtime " + "x" * 200
-        (self.tmp / "bin/pgrep").write_text(
-            f"#!/bin/sh\necho \"$*\" > \"$HOME/pgrep-aufruf\"\necho '{bau}'\n")
-        (self.tmp / "bin/pgrep").chmod(0o755)
-        self.halter("probe-ix1-1")
-        lines = self.ok("laeufe").splitlines()
-        self.assertEqual(lines, ["probe-ix1-1", bau[:150]])
-        self.assertNotIn("nichts läuft", lines)
-        self.assertEqual((self.tmp / "pgrep-aufruf").read_text(),
-                         "-fl setup-runtime|agent-container build\n")
-
     # AC8
     def test_usage_lock_ist_kein_lauf(self):
         self.lauf()

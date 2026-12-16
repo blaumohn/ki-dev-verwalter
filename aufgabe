@@ -196,10 +196,29 @@ class Lauf:
         self.out = self.dir / "daten" / f"{name}.out"
 
 
-def processes(pattern):
-    found = run("pgrep", "-fl", pattern, check=False).stdout.splitlines()
-    own = {str(os.getpid()), str(os.getppid())}
-    return [line for line in found if line.split()[0] not in own]
+def build_status():
+    """(bau, problem) aus ki-dev build-status, je höchstens eines gesetzt (pe4).
+
+    Code 0: kein Bau. Code 3: bau ist die erste Zeile der Auskunft, nicht
+    geparst. Jeder andere Code (2: alte Runtime oder ungültiges DATA),
+    fehlende Startdatei oder OSError: problem.
+    """
+    prefix = "Bausperre nicht abfragbar: "
+    if not KI_DEV.exists():
+        return None, f"{prefix}ki-dev-Startdatei fehlt: {KI_DEV}"
+    try:
+        done = run(KI_DEV, "build-status", check=False)
+    except OSError as error:
+        return None, f"{prefix}{error}"
+    if done.returncode == 0:
+        return None, None
+    text = "\n".join(
+        part for part in (done.stdout.strip(), done.stderr.strip()) if part
+    )
+    if done.returncode == 3:
+        return text.split("\n")[0][:150], None
+    return None, (f"{prefix}ki-dev build-status endete mit {done.returncode}: "
+                  f"{text[:300]}")
 
 
 def held_runs(pattern=None):
@@ -489,14 +508,17 @@ def kontingent(a):
 
 
 def laeufe(a):
-    """Läufe mit gehaltener Sperre, Runtime-Neubauten, Image-Bauten (erc9, xkr)."""
+    """Läufe mit gehaltener Sperre, dann Bau oder Problem der Bausperre (erc9, xkr, pe4)."""
     runs = held_runs()
-    builds = processes("setup-runtime|agent-container build")  # bis V1 per pgrep
+    build, problem = build_status()
     for run_id in runs:
         print(run_id)
-    for line in builds:
-        print(line[:150])
-    if not runs and not builds:
+    if build is not None:
+        print(build)
+    elif problem:  # eine Zeile; der HALT-Text bleibt mehrzeilig
+        print(" | ".join(line.strip() for line in problem.splitlines()
+                         if line.strip()))
+    elif not runs:
         print("nichts läuft")
 
 
@@ -562,8 +584,11 @@ def bau_anlegen(a):
 
 def start_problems(lauf, bead):
     found = []
-    if processes("setup-runtime|agent-container build"):
-        found.append("Runtime oder Image wird gerade gebaut")
+    build, problem = build_status()
+    if build is not None:
+        found.append(f"Runtime oder Image wird gerade gebaut: {build}")
+    if problem:
+        found.append(problem)
     prefix = re.escape(lauf.name.split("-")[0])
     if held_runs(prefix + r"-[mir][a-z0-9]+-\d+"):
         found.append(f"Auftrag {lauf.dir.name} hat schon einen Lauf")

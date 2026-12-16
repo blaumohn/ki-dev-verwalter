@@ -31,6 +31,11 @@ PYTHON = """#!/bin/sh
 printf '%s\\n' "$SC_JSON"
 exit "${SC_EXIT:-0}"
 """
+# ki-dev-Attrappe: build-status meldet „kein Bau“ mit Code 0, sonst Code 99
+KI_DEV = """#!/bin/sh
+[ "$1" = build-status ] && { echo "kein Bau"; exit 0; }
+exit 99
+"""
 # claude-Attrappe: Argumente durch Nullzeichen getrennt, dazu der Aufwand
 CLAUDE = """#!/bin/sh
 printf '%s\\0' "$@" > "$HOME/claude-aufruf"
@@ -73,7 +78,7 @@ class Aufgabe(unittest.TestCase):
         """~/.local/bin/ki-dev als Symlink auf venv/bin/ki-dev, python daneben."""
         venv = self.tmp / "ki-dev-inst/current/venv/bin"
         venv.mkdir(parents=True)
-        (venv / "ki-dev").write_text("#!/bin/sh\nexit 99\n")
+        (venv / "ki-dev").write_text(KI_DEV)
         (venv / "python").write_text(PYTHON)
         for name in ("ki-dev", "python"):
             (venv / name).chmod(0o755)
@@ -174,6 +179,11 @@ class Aufgabe(unittest.TestCase):
         build = self.data / "probe/bau-ix1"
         self.assertTrue((build / ".ki-dev/config.toml").is_file())
         self.assertEqual(self.git(build, "status", "--short"), "")
+        bin_dir = self.tmp / ".local/bin"  # ohne ki-dev hält der Start (pe4)
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "ki-dev").write_text(
+            "#!/bin/sh\n[ \"$1\" = build-status ] && echo 'kein Bau'\nexit 0\n")
+        (bin_dir / "ki-dev").chmod(0o755)
         out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1")
         self.assertIn(f"-f implement start --profile {profile} --run-id {lauf} bd-1",
                       out)

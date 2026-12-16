@@ -5,7 +5,7 @@ Gilt für alle Verwalter (regeln.md, Regel 9). Wer eine Zeile ändert, committet
 ## Runtime (`~/.local/bin/ki-dev`, `~/.local/share/ki-dev`)
 
 - Besitzer: der Mensch, bis er einen Auftrag benennt. Nur der Besitzer baut neu.
-- Vor jedem Start: `pgrep -fl 'setup-runtime|agent-container build'` leer.
+- Vor jedem Start: `./aufgabe laeufe` zeigt keinen Bau.
 - Aktive Runtime nicht aufschreiben, sondern abfragen: `readlink ~/.local/share/ki-dev/current`.
 
 ## Agent-Images
