@@ -23,3 +23,11 @@ Regel 24 (Mensch 24.11., 10.12.).
 - 24a Gezielt suchen: Wer weiß, was er sucht, nutzt den Aufbau der Datei: jq für JSON und JSONL, XPath für HTML und XML, Überschriften für Markdown. Mit `grep -n` die Stelle finden, dann mit `sed -n` nur diesen Bereich lesen.
 - 24b Unbekanntes in Stücken: Ausgaben, deren Größe man nicht kennt, begrenzen (`head -c`, vorher `wc`). Das nächste Stück nur bei Bedarf holen, etwa mit `dd bs=N skip=K count=1` oder `tail -c`.
 - 24c Wirkung vor Sparsamkeit: Was eine Entscheidung oder Aussage trägt, vollständig lesen. Was nur aus Ausschnitten geschlossen ist, wird als Annahme genannt.
+
+## Leitlinien im Vorgang
+
+Regel 16.
+
+- `metadata.handoff.guidelines` ist eine Auswahl von Abschnitten je Leitlinienquelle, kein freier Text: `{"<Pfad der Quelle>": {"add": ["<Abschnitts-ID>"], "remove": ["<Abschnitts-ID>"]}}`; add oder remove genügt.
+- Freie Hinweise an den Umsetzer stehen im design des Vorgangs.
+- Freier Text in guidelines bricht den Start ab: „Ungültige Metadaten in Bead …: metadata.handoff.guidelines“.
