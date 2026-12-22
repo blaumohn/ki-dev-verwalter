@@ -142,6 +142,7 @@ Waiting across repos uses the dependency
 | `muster/` | profiles per flow: `materialize`, `implement`, `investigate` |
 | `vorlage/` | starting point for the data folder, `stand.md` and builds |
 | `.local/var/verwalter/` | data folder: jobs and state, **private** |
+| `.beads/` | bd setup: `config.yaml` (length limits), hooks, `metadata.json` (database name, `project_id`); the issues themselves are not checked in |
 
 The data folder is a Git repo of its own and listed in `.gitignore`: it
 is never pushed with this repo. Per job it holds a folder with
@@ -154,8 +155,9 @@ script looks for the session's raw file under `CLAUDE_CONFIG_DIR`
 (default `~/.claude`) and waits for it up to
 `KI_DEV_VERWALTER_SITZUNG_WARTEN` seconds (default 15).
 
-The rules cite ki-dev issues by short id (`→ xwn7`) and decisions of the
-human by date (`Mensch 2.12.`).
+Short ids (`→ xwn7`) point to issues in the bd of ki-dev or of this
+repo. This bd data is not published. Decisions of the human are cited
+by date (`Mensch 2.12.`).
 
 ## Tests
 

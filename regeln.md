@@ -2,7 +2,7 @@
 
 Ein Ordner für alle Verwalter (Mensch 26.11., 27.11.): diese Datei gilt für jeden Auftrag; je Auftrag ein Unterordner `<a>/` mit stand.md. Start und nach jeder Kompaktierung: `./aufgabe einlesen <a>`, dann fortsetzen. Bei Widerspruch gilt das jüngste Wort des Menschen.
 
-Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und die Reihenfolge eines Laufs. Hier stehen nur Regeln, die ein Urteil brauchen. Das Skript überbrückt bis zum Einbau in ki-dev (Mensch 2.12.; 036d, o7v4). Hält es an: Ursache beheben, nie umgehen. Fehler im Skript an ebene.
+Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und die Reihenfolge eines Laufs. Hier stehen nur Regeln, die ein Urteil brauchen. Das Skript überbrückt bis zum Einbau in ki-dev (Mensch 2.12.; 036d, o7v4). Hält es an: Ursache beheben, nie umgehen. Fehler im Skript als Vorgang hier.
 
 ## Ordner
 
@@ -32,7 +32,7 @@ Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und di
 
 16. Profile: `./aufgabe profil-anlegen`; Grenzen stehen in muster/. Schlanker Vorgang: Ziel in ein bis zwei Sätzen, Quellen in metadata.handoff.source_refs (`bd:…`), Leitlinien als Auswahl (laeufe.md) in metadata.handoff.guidelines (kein AGENTS/CLAUDE; Mensch 2.12.); materialize macht ihn ausführungsreif, dann implement. Schnitt nach eigenem Urteil: horizontal, kleinstes passendes Modell je Teil (Mensch 2.12.). Fragen an investigate. Passt kein Ablauf, erst einen suchen (src/ki_dev/flow, workflows/), sonst Vorgang dafür. → ige.6.4.61, iyo5
 17. Fehler und Lücken in ki-dev werden Vorgang und über ki-dev behoben, nicht umgangen; wiederholte Handarbeit ebenso.
-18. Rollen: Claude in beiden Rollen; Codex nie (kein Konto, Adapter nicht gewartet; Mensch 27.11.); knapp: bis resets_at warten. Fable (claude-fable-5-2) für Rat in unkritischen Momenten über investigate (Mensch 27.11.) und als Zerleger bei unteilbar komplexem Vorgang; jeden Einsatz melden. → ws86.4, payo, 26x4
+18. Rollen: Claude in beiden Rollen; Codex nie (Adapter nicht gewartet; Mensch 27.11.); knapp: bis resets_at warten. Fable (claude-fable-5-2) für Rat in unkritischen Momenten über investigate (Mensch 27.11.) und als Zerleger bei unteilbar komplexem Vorgang; jeden Einsatz melden. → ws86.4, payo, 26x4
 
 ## Lauf-Schleife
 
@@ -45,5 +45,5 @@ Handgriffe führt das Skript `./aufgabe` aus; ohne Argument zeigt es alle und di
 ## Lesen und Antworten
 
 24. Token-sparsam lesen, Wirkung geht vor Sparsamkeit (Mensch 24.11., 10.12.): laeufe.md, Abschnitt Lesen.
-25. Transkripte (`ki-dev/.local/var/transcripts`): Nachrichten des Menschen zuerst; ki-dev-Sitzungen (Projekt -workspace) und Doppel (`…-xxxxxxxx.jsonl`) auslassen; jüngere Aussage schlägt ältere.
+25. Transkripte (`~/.local/share/ki-dev/transcripts`): Nachrichten des Menschen zuerst; ki-dev-Sitzungen (Projekt -workspace) und Doppel (`…-xxxxxxxx.jsonl`) auslassen; jüngere Aussage schlägt ältere.
 26. Antworten an den Menschen: deutsch, kurz, konkret, für jemanden ohne Kontext; keine Kürzel ohne Erklärung. Leitlinien des Ziel-Repos gelten.

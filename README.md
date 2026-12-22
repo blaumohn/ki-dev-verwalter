@@ -140,6 +140,7 @@ Gewartet wird über die Repo-Grenze mit der Abhängigkeit
 | `muster/` | Profile je Ablauf: `materialize`, `implement`, `investigate` |
 | `vorlage/` | Anfang für Datenordner, `stand.md` und Bau |
 | `.local/var/verwalter/` | Datenordner: Aufträge und Stand, **privat** |
+| `.beads/` | Einrichtung von bd: `config.yaml` (Längengrenzen), Hooks, `metadata.json` (Datenbankname, `project_id`); die Vorgänge selbst sind nicht eingecheckt |
 
 Der Datenordner ist ein eigenes Git-Repo und steht in `.gitignore`: Er
 wird nie mit diesem Repo hochgeladen. Je Auftrag enthält er einen Ordner
@@ -152,8 +153,9 @@ Sitzungsprüfung sucht das Skript unter `CLAUDE_CONFIG_DIR` (Standard
 `~/.claude`) und wartet auf sie bis zu `KI_DEV_VERWALTER_SITZUNG_WARTEN`
 Sekunden (Standard 15).
 
-Die Regeln nennen Vorgänge von ki-dev mit Kurzkennung (`→ xwn7`) und
-Vorgaben mit Datum (`Mensch 2.12.`).
+Kurzkennungen (`→ xwn7`) zeigen auf Vorgänge im bd von ki-dev oder
+dieses Repos. Diese bd-Daten werden nicht veröffentlicht. Vorgaben des
+Menschen sind mit Datum genannt (`Mensch 2.12.`).
 
 ## Tests
 
