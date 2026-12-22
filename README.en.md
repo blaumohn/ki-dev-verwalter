@@ -20,6 +20,28 @@ the command line. The manager only takes over the repetition.
 
 The rules, the script's commands and its messages are in German.
 
+## Glossary
+
+The German terms below appear in the rules and in the script.
+
+- **Vorgang** (issue): an entry in bd (Beads) with description, design
+  and acceptance criteria. A run works on exactly one issue.
+- **Halt**: ki-dev stops a run and waits for an answer. A task of the
+  script also ends with `HALT:` when a check fails.
+- **Auftrag** (job): a folder in the data folder for one target repo,
+  with `stand.md`, profiles and worktrees. Its name is the prefix of its
+  runs.
+- **Lauf** (run): one ki-dev run for one issue, named
+  `<präfix>-<m|i|r…>-<n>`; the letter names the flow.
+- **Bau** (build): a worktree (`git worktree`) with branch `bau-<k>` off
+  the target branch, in which a run works.
+- **Zielzweig** (target branch): the branch in the target repo that
+  receives the results of the runs.
+- **Profil** (profile): a TOML file per run, created from `muster/`:
+  models, limits, tests.
+- **Ablauf** (flow): the kind of a ki-dev run with its own steps:
+  `materialize`, `implement` or `investigate`.
+
 ## Status: transitional
 
 The script `./aufgabe` bridges steps that ki-dev does not yet carry
@@ -29,18 +51,36 @@ use; they show where ki-dev still gets in the way.
 
 | Task in the script | How |
 |---|---|
+| `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
+| `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
+| `einlesen` | prints rules and state |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status` |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree` |
-| `kontingent`, `laeufe` | still bypass ki-dev: read its run data and the process list |
+| `kontingent` | reads the latest quota reading from the ki-dev run data (`~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
+| `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
+| `stand-sichern` | own work: checks lengths, commits in the data folder |
+| `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev |
+| `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
 
 ## Requirements
 
-- ki-dev, set up at `~/.local/bin/ki-dev`; its setup brings bd (Beads)
-  in the version that knows `lint.max-chars`
+- ki-dev from GitHub `main` as of 22 Dec 2026 (for `ki-dev build-status`
+  and the run locks), set up at `~/.local/bin/ki-dev`
+- bd (Beads) comes with the ki-dev setup, in the version that knows
+  `lint.max-chars`
 - a bd store in the target repo (`bd init`)
+- `.ki-dev/config.toml` in the target repo, checked in or via
+  `vorlage-bau` in the job folder (created by `auftrag-anlegen`)
 - git, Python 3.11 or later, Claude Code (`claude`)
+- Linux or macOS: `aufgabe` uses `fcntl`, Windows does not work
+- Cost: a run may cost up to `max_claude_cost_usd` of its pattern in
+  `muster/` (materialize and implement 15 USD, investigate 10 USD), plus
+  Claude quota
+
+The limits and `[[tests]]` in `muster/implement.toml` are examples from
+ki-dev; adapt them per target repo.
 
 ## Getting started
 
@@ -53,8 +93,12 @@ cd ki-dev-verwalter
 ```
 
 `auftrag-anlegen` creates the job folder with `stand.md`, the target
-branch and a worktree. It does not change the main folder of the target
-repo; it lists what is missing there. The target repo needs a bd store
+branch off HEAD of the main folder if it is missing (`main`, `master`
+and `dev` are blocked), and the worktree `<job>/ziel`. If
+`.ki-dev/config.toml` is missing there, it copies `vorlage/bau` to
+`<job>/vorlage-bau` and adds `.ki-dev/` to `.git/info/exclude` of the
+target repo. It does not change files in the main folder; it lists what
+is missing there. The target repo needs a bd store
 and, in `.beads/config.yaml`, length limits for the fields of an issue:
 
 ```yaml
@@ -69,6 +113,10 @@ lint:
 `verwalter-starten` starts Claude Code in this folder, without
 sub-agents. The manager first reads rules and state
 (`./aufgabe einlesen NAME`) and changes nothing until you confirm.
+
+Every task except `verwalter-starten`, inside a Claude session, first
+checks model and effort of that session. If it is not `claude-opus-5-5` with effort
+`high`, the task ends with `HALT:`.
 
 ## Where issues live
 
@@ -101,7 +149,10 @@ is never pushed with this repo. Per job it holds a folder with
 location: `KI_DEV_VERWALTER_DATEN=/path`, for example
 `$XDG_STATE_HOME/ki-dev-verwalter`. If ki-dev is not in the neighbouring
 folder: `KI_DEV_REPO=/path/to/ki-dev` (only for `befund-melden`
-without `--repo` and for `transkript`).
+without `--repo` and for `transkript`). For the session check, the
+script looks for the session's raw file under `CLAUDE_CONFIG_DIR`
+(default `~/.claude`) and waits for it up to
+`KI_DEV_VERWALTER_SITZUNG_WARTEN` seconds (default 15).
 
 The rules cite ki-dev issues by short id (`→ xwn7`) and decisions of the
 human by date (`Mensch 2.12.`).

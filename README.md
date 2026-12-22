@@ -18,6 +18,27 @@ Ergebnis. Den Code schreibt ki-dev, nicht der Verwalter.
 Alles, was der Verwalter tut, kann auch ein Mensch tun: `ki-dev …` in
 der Befehlszeile ausführen. Der Verwalter nimmt nur die Wiederholung ab.
 
+## Glossar
+
+- **Vorgang**: ein Eintrag in bd (Beads) mit Beschreibung, Entwurf und
+  Abnahmekriterien. Ein Lauf arbeitet genau einen Vorgang ab.
+- **Halt**: ki-dev hält einen Lauf an und wartet auf eine Antwort.
+  Auch eine Aufgabe des Skripts endet mit `HALT:`, wenn eine Prüfung
+  fehlschlägt.
+- **Auftrag**: ein Ordner im Datenordner für ein Ziel-Repo, mit
+  `stand.md`, Profilen und Arbeitsbäumen. Sein Name ist der Präfix
+  seiner Läufe.
+- **Lauf**: ein ki-dev-Lauf für einen Vorgang, benannt
+  `<präfix>-<m|i|r…>-<n>`; der Buchstabe nennt den Ablauf.
+- **Bau**: ein Arbeitsbaum (`git worktree`) mit Branch `bau-<k>` ab dem
+  Zielzweig, in dem ein Lauf arbeitet.
+- **Zielzweig**: der Branch im Ziel-Repo, in den die Ergebnisse der
+  Läufe kommen.
+- **Profil**: eine TOML-Datei je Lauf, angelegt aus `muster/`: Modelle,
+  Grenzen, Tests.
+- **Ablauf**: die Art eines ki-dev-Laufs mit eigenen Schritten:
+  `materialize`, `implement` oder `investigate`.
+
 ## Stand: Übergang
 
 Das Skript `./aufgabe` überbrückt Handgriffe, die ki-dev noch nicht
@@ -27,18 +48,36 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 
 | Aufgabe im Skript | Weg |
 |---|---|
+| `auftrag-anlegen` | eigene Arbeit: Auftragsordner, Zielzweig und Arbeitsbaum mit `git worktree` (siehe Anfangen) |
+| `verwalter-starten` | startet `claude --model claude-opus-5-5 --effort high`, Unter-Agenten gesperrt |
+| `einlesen` | gibt Regeln und Stand aus |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
 | `vorgang-pruefen`, `lauf-starten` (nur implement) | rufen `python -m ki_dev.source_citations` der aktiven ki-dev-Installation auf (Quellenverweise) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree` |
-| `kontingent`, `laeufe` | noch an ki-dev vorbei: lesen dessen Laufdaten und die Prozessliste |
+| `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
+| `laeufe` | liest die Laufsperren (`runs/*/.<lauf>.lock`, gehalten von einem lebenden Prozess) und ruft `ki-dev build-status` für die Bausperre auf |
+| `stand-sichern` | eigene Arbeit: prüft Längen, committet im Datenordner |
+| `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf |
+| `transkript` | ruft `ki-dev session transcript` auf, Ablage in `<Auftrag>/daten/sitzungen` |
 
 ## Voraussetzungen
 
-- ki-dev, eingerichtet unter `~/.local/bin/ki-dev`; seine Einrichtung
-  bringt bd (Beads) in der Fassung mit, die `lint.max-chars` kennt
+- ki-dev von GitHub `main` ab 22.12.2026 (für `ki-dev build-status`
+  und die Laufsperren), eingerichtet unter `~/.local/bin/ki-dev`
+- bd (Beads) kommt mit der ki-dev-Einrichtung, in der Fassung, die
+  `lint.max-chars` kennt
 - ein bd-Speicher im Ziel-Repo (`bd init`)
+- `.ki-dev/config.toml` im Ziel-Repo, eingecheckt oder über
+  `vorlage-bau` im Auftragsordner (legt `auftrag-anlegen` an)
 - git, Python ab 3.11, Claude Code (`claude`)
+- Linux oder macOS: `aufgabe` nutzt `fcntl`, Windows geht nicht
+- Kosten: ein Lauf darf bis `max_claude_cost_usd` aus seinem Muster in
+  `muster/` kosten (materialize und implement 15 USD, investigate
+  10 USD), dazu Claude-Kontingent
+
+Die Grenzwerte und `[[tests]]` in `muster/implement.toml` sind Beispiele
+aus ki-dev; sie sind je Ziel-Repo anzupassen.
 
 ## Anfangen
 
@@ -50,9 +89,13 @@ cd ki-dev-verwalter
 ./aufgabe verwalter-starten NAME
 ```
 
-`auftrag-anlegen` legt den Auftragsordner mit `stand.md`, den Zielzweig
-und einen Arbeitsbaum an. Den Hauptordner des Ziel-Repos ändert es
-nicht; was dort fehlt, nennt es am Ende. Das Ziel-Repo braucht einen
+`auftrag-anlegen` legt den Auftragsordner mit `stand.md` an, dazu den
+Zielzweig ab HEAD des Hauptordners, wenn er fehlt (`main`, `master` und
+`dev` sind gesperrt), und den Arbeitsbaum `<Auftrag>/ziel`. Fehlt dort
+`.ki-dev/config.toml`, kopiert es `vorlage/bau` nach
+`<Auftrag>/vorlage-bau` und trägt `.ki-dev/` in `.git/info/exclude` des
+Ziel-Repos ein. Dateien im Hauptordner ändert es nicht; was dort fehlt,
+nennt es am Ende. Das Ziel-Repo braucht einen
 bd-Speicher und in `.beads/config.yaml` Längengrenzen für die Felder
 eines Vorgangs:
 
@@ -68,6 +111,10 @@ lint:
 `verwalter-starten` startet Claude Code in diesem Ordner, ohne
 Unter-Agenten. Der Verwalter liest zuerst Regeln und Stand
 (`./aufgabe einlesen NAME`) und ändert nichts, bis du bestätigst.
+
+Jede Aufgabe außer `verwalter-starten` prüft in einer Claude-Sitzung
+zuerst Modell und Stärke dieser Sitzung. Ist es nicht `claude-opus-5-5` mit Stärke `high`,
+endet sie mit `HALT:`.
 
 ## Wo Vorgänge liegen
 
@@ -100,7 +147,10 @@ mit `stand.md`, Profilen und den Arbeitsbäumen des Ziel-Repos. Anderer
 Ort: `KI_DEV_VERWALTER_DATEN=/pfad`, zum Beispiel
 `$XDG_STATE_HOME/ki-dev-verwalter`. Liegt ki-dev nicht im Nachbarordner:
 `KI_DEV_REPO=/pfad/zu/ki-dev` (nur für `befund-melden`
-ohne `--repo` und für `transkript`).
+ohne `--repo` und für `transkript`). Die Rohdatei der Sitzung für die
+Sitzungsprüfung sucht das Skript unter `CLAUDE_CONFIG_DIR` (Standard
+`~/.claude`) und wartet auf sie bis zu `KI_DEV_VERWALTER_SITZUNG_WARTEN`
+Sekunden (Standard 15).
 
 Die Regeln nennen Vorgänge von ki-dev mit Kurzkennung (`→ xwn7`) und
 Vorgaben mit Datum (`Mensch 2.12.`).
