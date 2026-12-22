@@ -136,6 +136,7 @@ Gewartet wird über die Repo-Grenze mit der Abhängigkeit
 |---|---|
 | `aufgabe` | das Skript; ohne Argument zeigt es alle Aufgaben |
 | `regeln.md` | Regeln für jeden Verwalter |
+| `karten/` | Regelabschnitte aus `regeln.md`, die einzeln gelesen werden; je Karte eine Grenze |
 | `laeufe.md`, `handgriffe.md` | Urteile und Handgriffe aus dem Betrieb |
 | `muster/` | Profile je Ablauf: `materialize`, `implement`, `investigate` |
 | `vorlage/` | Anfang für Datenordner, `stand.md` und Bau |

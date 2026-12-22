@@ -47,7 +47,10 @@ DATEN = Path(
     os.environ.get("KI_DEV_VERWALTER_DATEN") or ROOT / ".local/var/verwalter"
 ).resolve()
 KI_DEV_REPO = Path(os.environ.get("KI_DEV_REPO") or ROOT.parent / "ki-dev")
-RULES = ("regeln.md", "laeufe.md", "handgriffe.md")  # im Repo, sonst in DATEN
+# Karten: Regelabschnitte aus regeln.md, einzeln lesbar, je eine Grenze (9h7)
+KARTEN = ("karten/ki-dev-fuehrt.md", "karten/lauf-schleife.md")
+# im Repo, sonst in DATEN
+RULES = ("regeln.md", *KARTEN, "laeufe.md", "handgriffe.md")
 SHARED = ("auftraege.md", "runtime.md", "kontingent.md")
 PROTECTED = ("main", "master", "dev")
 # Wie ki_dev/xdg_paths.py (runs_root, state_home): XDG_STATE_HOME nur, wenn
@@ -58,7 +61,8 @@ RUNS = (Path(_STATE) if os.path.isabs(_STATE)
 KI_DEV = Path.home() / ".local/bin/ki-dev"
 FLOWS = {"m": "materialize", "i": "implement", "r": "investigate"}
 LIMITS = {
-    "regeln.md": 6000, "auftraege.md": 3000,
+    "regeln.md": 6000, "karten/ki-dev-fuehrt.md": 1500,
+    "karten/lauf-schleife.md": 1500, "auftraege.md": 3000,
     "runtime.md": 3000, "kontingent.md": 3000, "laeufe.md": 3000, "handgriffe.md": 3000,
 }
 STAND_LIMIT = 5000
@@ -150,7 +154,7 @@ def sitzung_problems():
 
 
 def place(name):
-    """Regeln liegen im Repo, alles andere im Datenordner."""
+    """Regeln und Karten liegen im Repo, alles andere im Datenordner."""
     return (ROOT if name in RULES else DATEN) / name
 
 
@@ -397,7 +401,7 @@ verwalter_starten.__doc__ = verwalter_starten.__doc__.format(
 
 def einlesen(a):
     """Alles, was beim Start und nach einer Kompaktierung zu lesen ist."""
-    for name in ("regeln.md", "auftraege.md", "runtime.md", "kontingent.md",
+    for name in ("regeln.md", *KARTEN, "auftraege.md", "runtime.md", "kontingent.md",
                  "laeufe.md", "handgriffe.md",
                  f"{a.A}/abweichungen.md", f"{a.A}/betrieb.md", f"{a.A}/stand.md"):
         if place(name).is_file():

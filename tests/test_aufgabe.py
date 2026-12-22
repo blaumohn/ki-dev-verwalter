@@ -5,6 +5,7 @@ Aufruf: python3 -m unittest discover tests
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -165,6 +166,38 @@ class Aufgabe(unittest.TestCase):
                      "probe/stand.md"):
             self.assertIn(f"##### {name}", out)
         self.assertIn("stand.md fehlt", self.halt("einlesen", "fehlt"))
+
+    def test_einlesen_zeigt_karten_direkt_nach_regeln(self):
+        self.create()
+        out = self.ok("einlesen", "probe")
+        heads = ["##### regeln.md", "##### karten/ki-dev-fuehrt.md",
+                 "##### karten/lauf-schleife.md", "##### auftraege.md"]
+        for head in heads:
+            self.assertIn(head + "\n", out)
+        places = [out.index(head + "\n") for head in heads]
+        self.assertEqual(places, sorted(set(places)), places)
+        self.assertIn("## ki-dev führt\n", out)
+        self.assertIn("## Lauf-Schleife\n", out)
+
+    def test_stand_sichern_haelt_bei_zu_langer_karte(self):
+        self.create()
+        copy = self.tmp / "kopie"
+        copy.mkdir()
+        root = SCRIPT.parent
+        for name in ("aufgabe", "regeln.md", "laeufe.md", "handgriffe.md"):
+            shutil.copy2(root / name, copy / name)
+        shutil.copytree(root / "karten", copy / "karten")
+        card = copy / "karten/lauf-schleife.md"
+        card.write_text(card.read_text() + "x" * 1500)
+        size = len(card.read_text())
+        before = self.git(self.data, "rev-parse", "HEAD")
+        done = subprocess.run([str(copy / "aufgabe"), "stand-sichern", "probe",
+                               "Vor Start"], env=self.env, text=True,
+                              capture_output=True)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"karten/lauf-schleife.md: {size} von 1500 Zeichen",
+                      done.stderr)
+        self.assertEqual(self.git(self.data, "rev-parse", "HEAD"), before)
 
     def test_lauf_ohne_ki_dev(self):
         self.create()

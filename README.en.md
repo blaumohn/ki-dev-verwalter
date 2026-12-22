@@ -138,6 +138,7 @@ Waiting across repos uses the dependency
 |---|---|
 | `aufgabe` | the script; without arguments it lists all tasks |
 | `regeln.md` | rules for every manager |
+| `karten/` | rule sections from `regeln.md` that are read one at a time; one limit per card |
 | `laeufe.md`, `handgriffe.md` | judgements and handling notes from use |
 | `muster/` | profiles per flow: `materialize`, `implement`, `investigate` |
 | `vorlage/` | starting point for the data folder, `stand.md` and builds |
