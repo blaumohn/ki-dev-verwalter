@@ -58,7 +58,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, ersatzweise `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | liest die Laufsperren (`runs/*/.<lauf>.lock`, gehalten von einem lebenden Prozess) und ruft `ki-dev build-status` für die Bausperre auf |
 | `stand-sichern` | eigene Arbeit: prüft Längen, committet im Datenordner |
-| `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf |
+| `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf; jede `--quelle` (Pflicht, wiederholbar) landet in `metadata.handoff.source_refs` |
 | `transkript` | ruft `ki-dev session transcript` auf, Ablage in `<Auftrag>/daten/sitzungen` |
 
 ## Voraussetzungen
@@ -123,7 +123,7 @@ im bd des Repos seiner Ursache. Statt einer Kopie steht in einem zweiten
 bd höchstens ein Verweis mit voller ID.
 
 ```sh
-./aufgabe befund-melden TITEL DATEI --repo /pfad/zum/repo   # ohne --repo: ki-dev
+./aufgabe befund-melden TITEL DATEI --quelle QUELLE --repo /pfad/zum/repo   # ohne --repo: ki-dev; --quelle → metadata.handoff.source_refs
 ```
 
 Gewartet wird über die Repo-Grenze mit der Abhängigkeit

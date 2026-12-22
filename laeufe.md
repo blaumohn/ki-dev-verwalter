@@ -12,7 +12,7 @@ Gilt für alle Verwalter (regeln.md, Regel 9). Handgriffe in handgriffe.md. Höc
 ## Ablage
 
 - Ein Vorgang liegt im bd des Repos, dessen Dateien er ändert; ein Befund im bd des Repos, in dem seine Ursache liegt.
-- Befund melden: `./aufgabe befund-melden TITEL DATEI --repo REPO`; ohne `--repo` ins ki-dev-Repo.
+- Befund melden: `./aufgabe befund-melden TITEL DATEI --quelle QUELLE --repo REPO`; ohne `--repo` ins ki-dev-Repo. `--quelle` ist Pflicht und wiederholbar, jede landet in `metadata.handoff.source_refs`.
 - Keinen Vorgang in ein zweites bd kopieren; dort steht höchstens ein Verweis mit voller ID (das Präfix nennt das Repo, etwa `ki-dev-ablauf-gi1u`).
 - Warten über die Repo-Grenze als external-Abhängigkeit: im wartenden Repo `bd config set external_projects.<projekt> <pfad>` (Projektname klein geschrieben), dann `bd dep add <id> external:<projekt>:<fähigkeit>`. Im anderen Repo bekommt der liefernde Vorgang das Label `export:<fähigkeit>`; nach dem Schließen dort `bd ship <fähigkeit>`.
 

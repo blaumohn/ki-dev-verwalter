@@ -547,7 +547,13 @@ def profil_anlegen(a):
 
 
 def befund_melden(a):
-    """Befund (Label verwalter-befund) ins bd von --repo oder ki-dev; DATEI = Text."""
+    """Befund (Label verwalter-befund) ins bd von --repo oder ki-dev; DATEI = Text.
+
+    Jede --quelle wird ein Eintrag in metadata.handoff.source_refs."""
+    quellen = a.quelle or []
+    if not quellen or any(not q.strip() for q in quellen):
+        stop("befund-melden braucht --quelle QUELLE (wiederholbar) "
+             "für metadata.handoff.source_refs")
     text = Path(a.DATEI).read_text()
     if not text.strip():
         stop(f"{a.DATEI} ist leer")
@@ -561,7 +567,9 @@ def befund_melden(a):
             stop(f"kein bd-Speicher (.beads fehlt): {repo}")
     done = run("bd", "create", a.TITEL, "-t", "bug", "-p", "2",
                "-l", "verwalter-befund", "--body-file",
-               Path(a.DATEI).resolve(), "--json", cwd=repo)
+               Path(a.DATEI).resolve(), "--metadata",
+               json.dumps({"handoff": {"source_refs": quellen}}),
+               "--json", cwd=repo)
     data = json.loads(done.stdout)
     print((data[0] if isinstance(data, list) else data)["id"])
 
@@ -737,6 +745,9 @@ def main():
         if name == "befund-melden":
             task.add_argument("--repo", metavar="REPO",
                               help="Repo der Ursache; ohne Angabe ki-dev")
+            task.add_argument("--quelle", action="append", metavar="QUELLE",
+                              help="Pflicht, wiederholbar: Eintrag in "
+                                   "metadata.handoff.source_refs")
     args = parser.parse_args()
     if not args.aufgabe:
         parser.print_help()

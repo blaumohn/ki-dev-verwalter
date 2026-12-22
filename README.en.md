@@ -61,7 +61,7 @@ use; they show where ki-dev still gets in the way.
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
 | `stand-sichern` | own work: checks lengths, commits in the data folder |
-| `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev |
+| `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev; each `--quelle` (required, repeatable) ends up in `metadata.handoff.source_refs` |
 | `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
 
 ## Requirements
@@ -125,7 +125,7 @@ the bd of the repo where its cause lies. Instead of a copy, a second bd
 holds at most a reference with the full ID.
 
 ```sh
-./aufgabe befund-melden TITLE FILE --repo /path/to/repo   # without --repo: ki-dev
+./aufgabe befund-melden TITLE FILE --quelle SOURCE --repo /path/to/repo   # without --repo: ki-dev; --quelle → metadata.handoff.source_refs
 ```
 
 Waiting across repos uses the dependency

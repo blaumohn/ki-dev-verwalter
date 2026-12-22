@@ -20,7 +20,8 @@ case "$*" in
     echo '{"lint.max-chars.description": 1, "lint.max-chars.design": 1,'
     echo ' "lint.max-chars.acceptance_criteria": 1, "lint.max-chars.notes": 1}' ;;
   *lint*) echo '{"results": []}' ;;
-  create*) pwd -P > "$HOME/bd-pwd"; echo '{"id": "x-1"}' ;;
+  create*) pwd -P > "$HOME/bd-pwd"; printf '%s\\0' "$@" > "$HOME/bd-create"
+    echo '{"id": "x-1"}' ;;
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
 esac
 """
@@ -302,17 +303,21 @@ class Aufgabe(unittest.TestCase):
         self.assertIsNone(self.aufruf())
 
     def test_befund_melden_ohne_ki_dev_repo(self):
-        text = self.tmp / "befund.md"
-        text.write_text("Befund\n")
-        self.assertIn("KI_DEV_REPO", self.halt("befund-melden", "Titel", text))
+        self.assertIn("KI_DEV_REPO", self.halt(*self.befund()))
 
-    def befund(self):
+    def befund(self, *quellen):
         text = self.tmp / "befund.md"
         text.write_text("Befund\n")
-        return "befund-melden", "Titel", text
+        flags = [x for q in (quellen or ("aufgabe",)) for x in ("--quelle", q)]
+        return "befund-melden", "Titel", text, *flags
 
     def bd_lief_in(self):
         return Path((self.tmp / "bd-pwd").read_text().strip())
+
+    def bd_metadata(self):
+        args = (self.tmp / "bd-create").read_text().split("\0")[:-1]
+        self.assertEqual(args.count("--metadata"), 1, args)
+        return json.loads(args[args.index("--metadata") + 1])
 
     def test_befund_melden_mit_repo(self):
         (self.repo / ".beads").mkdir()
@@ -336,6 +341,38 @@ class Aufgabe(unittest.TestCase):
         err = self.halt(*self.befund(), "--repo", self.repo)
         self.assertIn(str(self.repo), err)
         self.assertFalse((self.tmp / "bd-pwd").exists())
+
+    def test_befund_melden_ohne_quelle_haelt(self):
+        (self.repo / ".beads").mkdir()
+        text = self.tmp / "befund.md"
+        text.write_text("Befund\n")
+        err = self.halt("befund-melden", "Titel", text, "--repo", self.repo)
+        self.assertIn("--quelle", err)
+        self.assertFalse((self.tmp / "bd-pwd").exists())
+        self.assertFalse((self.tmp / "bd-create").exists())
+
+    def test_befund_melden_leere_quelle_haelt(self):
+        (self.repo / ".beads").mkdir()
+        for quellen in (("",), ("  \t",), ("aufgabe", " ")):
+            with self.subTest(quellen=quellen):
+                err = self.halt(*self.befund(*quellen), "--repo", self.repo)
+                self.assertIn("--quelle", err)
+                self.assertFalse((self.tmp / "bd-create").exists())
+
+    def test_befund_melden_eine_quelle(self):
+        (self.repo / ".beads").mkdir()
+        out = self.ok(*self.befund("aufgabe"), "--repo", self.repo)
+        self.assertEqual(out, "x-1\n")
+        self.assertEqual(self.bd_metadata(),
+                         {"handoff": {"source_refs": ["aufgabe"]}})
+
+    def test_befund_melden_quellen_in_reihenfolge(self):
+        out = self.ok(*self.befund("tests", "bd:ki-dev-1"),
+                      KI_DEV_REPO=str(self.repo))
+        self.assertEqual(out, "x-1\n")
+        self.assertEqual(self.bd_lief_in(), self.repo)
+        self.assertEqual(self.bd_metadata()["handoff"]["source_refs"],
+                         ["tests", "bd:ki-dev-1"])
 
     def verwalter(self, **env):
         """verwalter-starten mit claude-Attrappe; gibt Argumente und Aufwand."""
