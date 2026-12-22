@@ -50,7 +50,11 @@ KI_DEV_REPO = Path(os.environ.get("KI_DEV_REPO") or ROOT.parent / "ki-dev")
 RULES = ("regeln.md", "laeufe.md", "handgriffe.md")  # im Repo, sonst in DATEN
 SHARED = ("auftraege.md", "runtime.md", "kontingent.md")
 PROTECTED = ("main", "master", "dev")
-RUNS = Path.home() / ".local/state/ki-dev/runs"
+# Wie ki_dev/xdg_paths.py (runs_root, state_home): XDG_STATE_HOME nur, wenn
+# absolut; relativ oder leer gilt als nicht gesetzt (8ur).
+_STATE = os.environ.get("XDG_STATE_HOME", "")
+RUNS = (Path(_STATE) if os.path.isabs(_STATE)
+        else Path.home() / ".local/state") / "ki-dev/runs"
 KI_DEV = Path.home() / ".local/bin/ki-dev"
 FLOWS = {"m": "materialize", "i": "implement", "r": "investigate"}
 LIMITS = {

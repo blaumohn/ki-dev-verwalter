@@ -4,9 +4,11 @@ Die Sperre hält ein eigener Prozess mit echtem fcntl.flock, ohne ki-dev.
 Aufruf: python3 -m unittest discover tests
 """
 
+import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -233,6 +235,84 @@ class Laufsperre(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.ok("bau-entfernen", "probe", LAUF)
         self.assertFalse((self.data / "probe/bau-ix1").exists())
+
+
+class XdgStateHome(unittest.TestCase):
+    """Ort der Laufdaten wie ki-dev: XDG_STATE_HOME nur, wenn absolut (8ur)."""
+
+    REPO = "ziel-repo-12345678"
+
+    def setUp(self):
+        base = Laufsperre("run")
+        self.addCleanup(base.doCleanups)
+        base.setUp()
+        self.base = base
+        self.tmp, self.env = base.tmp, base.env
+        self.home_runs = self.tmp / ".local/state/ki-dev/runs" / self.REPO
+        state = tempfile.TemporaryDirectory()  # außerhalb von HOME
+        self.addCleanup(state.cleanup)
+        self.state = Path(state.name).resolve()
+        self.xdg_runs = self.state / "ki-dev/runs" / self.REPO
+
+    def setze(self, wert):
+        """XDG_STATE_HOME je Fall ausdrücklich; None heißt ungesetzt."""
+        self.env.pop("XDG_STATE_HOME", None)
+        if wert is not None:
+            self.env["XDG_STATE_HOME"] = wert
+
+    def halter(self, runs, run_id):
+        self.base.runs = runs
+        return self.base.halter(run_id)
+
+    def aufgabe(self, *argv):
+        """Im Temp-Verzeichnis, damit ein relativer Wert dort hinzeigt."""
+        done = subprocess.run([str(SCRIPT), *argv], env=self.env, cwd=self.tmp,
+                              text=True, capture_output=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        return done.stdout
+
+    def messwert(self, runs, prozent, mtime):
+        quota = runs / "lauf-ix1-1/quota"
+        quota.mkdir(parents=True)
+        datei = quota / "m.json"
+        datei.write_text(json.dumps(
+            {"used_percent": prozent, "resets_at": time.time() + 3600}))
+        os.utime(datei, (mtime, mtime))
+
+    def nur_home(self, wert):
+        self.setze(wert)
+        self.halter(self.home_runs, "home-ix1-1")
+        (self.tmp / "state").mkdir(exist_ok=True)
+        self.halter(self.tmp / "state/ki-dev/runs" / self.REPO, "relativ-ix1-1")
+        self.assertEqual(self.aufgabe("laeufe"), "home-ix1-1\n")
+
+    # AC1
+    def test_relativ_gilt_als_nicht_gesetzt(self):
+        self.nur_home("state")
+
+    # AC2, AC3
+    def test_absolut_liest_unter_xdg_state_home(self):
+        self.setze(str(self.state))
+        self.halter(self.home_runs, "home-ix1-1")
+        self.assertEqual(self.aufgabe("laeufe"), "nichts läuft\n")
+        self.halter(self.xdg_runs, "xdg-ix1-1")
+        self.assertEqual(self.aufgabe("laeufe"), "xdg-ix1-1\n")
+
+    # AC4
+    def test_absolut_kontingent_aus_xdg_state_home(self):
+        self.setze(str(self.state))
+        jetzt = time.time()
+        self.messwert(self.xdg_runs, 42, jetzt - 60)
+        self.messwert(self.home_runs, 13, jetzt)  # jünger, aber falscher Ort
+        self.assertIn("42 % belegt", self.aufgabe("kontingent"))
+
+    # AC5
+    def test_ungesetzt_wie_bisher(self):
+        self.nur_home(None)
+
+    # AC6
+    def test_leer_gilt_als_nicht_gesetzt(self):
+        self.nur_home("")
 
 
 if __name__ == "__main__":

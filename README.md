@@ -55,7 +55,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
 | `vorgang-pruefen`, `lauf-starten` (nur implement) | rufen `python -m ki_dev.source_citations` der aktiven ki-dev-Installation auf (Quellenverweise) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree` |
-| `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
+| `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, ersatzweise `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | liest die Laufsperren (`runs/*/.<lauf>.lock`, gehalten von einem lebenden Prozess) und ruft `ki-dev build-status` für die Bausperre auf |
 | `stand-sichern` | eigene Arbeit: prüft Längen, committet im Datenordner |
 | `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf |

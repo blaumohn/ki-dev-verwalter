@@ -58,7 +58,7 @@ use; they show where ki-dev still gets in the way.
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree` |
-| `kontingent` | reads the latest quota reading from the ki-dev run data (`~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
+| `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
 | `stand-sichern` | own work: checks lengths, commits in the data folder |
 | `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev |
