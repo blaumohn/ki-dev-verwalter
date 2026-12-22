@@ -2,7 +2,7 @@
 """Aufgaben der Verwalter, vorübergehend bis ki-dev sie trägt (036d, o7v4).
 
 Aufruf: ./aufgabe AUFGABE ...   Liste aller Aufgaben: ./aufgabe
-A = Auftragsordner (ebene), LAUF = <präfix>-<k>-<n> (ebene-ixwn7-1);
+A = Auftragsordner (ebene), LAUF = <präfix>-<k>-<n> (probe-ix1-1);
 das Profil ist A/profil-<k>.toml. k beginnt mit m, i oder r
 (materialize, implement, investigate). REPO = Hauptordner des Ziel-Repos.
 
