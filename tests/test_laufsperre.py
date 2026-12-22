@@ -119,7 +119,11 @@ class Laufsperre(unittest.TestCase):
         self.addCleanup(proc.kill)
 
     def status(self, name=LAUF):
-        return self.ok("lauf-status", "probe", name).splitlines()[-1]
+        """Die Prozesszeile; danach folgt die Karte Lauf-Schleife (b0p)."""
+        lines = self.ok("lauf-status", "probe", name).splitlines()
+        found = [line for line in lines if line in ("Prozess läuft", "kein Prozess")]
+        self.assertEqual(len(found), 1, lines)
+        return found[0]
 
     def starten(self, name=LAUF):
         return self.run_task("lauf-starten", "--trocken", "probe", name, "bd-1")
@@ -133,6 +137,15 @@ class Laufsperre(unittest.TestCase):
         self.halter("probe-ix1-12")  # andere ID mit gleichem Anfang
         self.ende(proc)
         self.assertEqual(self.status(), "kein Prozess")
+
+    def test_lauf_status_endet_mit_karte(self):
+        self.lauf()
+        out = self.ok("lauf-status", "probe", LAUF)
+        head = "\n##### karten/lauf-schleife.md\n"
+        self.assertIn(head, out)
+        card = (SCRIPT.parent / "karten/lauf-schleife.md").read_text()
+        self.assertTrue(out.endswith(head + card + "\n"), out[-200:])
+        self.assertLess(out.index("kein Prozess\n"), out.index(head))
 
     # AC2
     def test_lauf_starten_haelt_bei_lauf_mit_gleichem_praefix(self):

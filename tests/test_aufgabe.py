@@ -167,17 +167,146 @@ class Aufgabe(unittest.TestCase):
             self.assertIn(f"##### {name}", out)
         self.assertIn("stand.md fehlt", self.halt("einlesen", "fehlt"))
 
-    def test_einlesen_zeigt_karten_direkt_nach_regeln(self):
+    def test_einlesen_nennt_karten_direkt_nach_regeln(self):
         self.create()
         out = self.ok("einlesen", "probe")
-        heads = ["##### regeln.md", "##### karten/ki-dev-fuehrt.md",
-                 "##### karten/lauf-schleife.md", "##### auftraege.md"]
+        heads = ["##### regeln.md", "##### karten", "##### auftraege.md"]
         for head in heads:
             self.assertIn(head + "\n", out)
         places = [out.index(head + "\n") for head in heads]
         self.assertEqual(places, sorted(set(places)), places)
-        self.assertIn("## ki-dev führt\n", out)
-        self.assertIn("## Lauf-Schleife\n", out)
+        block = out[places[1]:places[2]]
+        self.assertIn("karten/ki-dev-fuehrt.md: ./aufgabe profil-anlegen\n", block)
+        self.assertIn(
+            "karten/lauf-schleife.md: ./aufgabe lauf-starten, lauf-status\n", block)
+        self.assertNotIn("## ki-dev führt\n", out)
+        self.assertNotIn("## Lauf-Schleife\n", out)
+
+    def test_profil_anlegen_zeigt_karte(self):
+        self.create()
+        out = self.ok("profil-anlegen", "probe", "probe-ix1-1", "bd-1",
+                      "ki-dev-ziel-probe")
+        lines = out.splitlines()
+        self.assertEqual(lines[0], str(self.data / "probe/profil-ix1.toml"))
+        self.assertIn("##### karten/ki-dev-fuehrt.md\n", out)
+        self.assertIn("## ki-dev führt", out)
+        self.assertNotIn("## Lauf-Schleife", out)
+        self.assertNotIn("karten/lauf-schleife.md", out)
+        offen = [i for i, line in enumerate(lines) if line.startswith("noch offen:")]
+        head = lines.index("##### karten/ki-dev-fuehrt.md")
+        self.assertTrue(all(i < head for i in offen), out)
+        # hält es, folgt keine Karte
+        done = self.run_task("profil-anlegen", "probe", "probe-ix1-1", "bd-1",
+                             "ki-dev-ziel-probe")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("#####", done.stdout + done.stderr)
+
+    def test_lauf_starten_trocken_zeigt_karte(self):
+        self.create()
+        lauf = "probe-ix1-1"
+        self.ok("profil-anlegen", "probe", lauf, "bd-1", "ki-dev-ziel-probe")
+        bin_dir = self.tmp / ".local/bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "ki-dev").write_text(
+            "#!/bin/sh\n[ \"$1\" = build-status ] && echo 'kein Bau'\nexit 0\n")
+        (bin_dir / "ki-dev").chmod(0o755)
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("nicht gesichert", done.stderr)
+        self.assertNotIn("#####", done.stdout + done.stderr)
+        self.ok("stand-sichern", "probe", "Vor Start")
+        self.ok("bau-anlegen", "probe", lauf)
+        out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1")
+        lines = out.splitlines()
+        start = next(i for i, line in enumerate(lines) if "start --profile" in line)
+        rest = [line for line in lines[start + 1:] if line]
+        self.assertEqual(rest[0], "##### karten/lauf-schleife.md", out)
+        self.assertIn("## Lauf-Schleife", out)
+        self.assertNotIn("## ki-dev führt", out)
+        # echter Start mit der Attrappe (Exit 0): Karte vor dem Ende
+        out = self.ok("lauf-starten", "probe", lauf, "bd-1")
+        card = (SCRIPT.parent / "karten/lauf-schleife.md").read_text()
+        self.assertTrue(
+            out.endswith("\n##### karten/lauf-schleife.md\n" + card + "\n"),
+            out[-200:])
+        self.assertNotIn("## ki-dev führt", out)
+        self.assertTrue((self.data / f"probe/daten/{lauf}.out").is_file())
+
+    def kopie_mit_karte(self, size):
+        """Kopie von Skript und Regeln; karten/lauf-schleife.md genau SIZE Zeichen."""
+        copy = self.tmp / "kopie"
+        if copy.exists():
+            shutil.rmtree(copy)
+        copy.mkdir()
+        root = SCRIPT.parent
+        for name in ("aufgabe", "regeln.md", "laeufe.md", "handgriffe.md"):
+            shutil.copy2(root / name, copy / name)
+        shutil.copytree(root / "karten", copy / "karten")
+        card = copy / "karten/lauf-schleife.md"
+        text = card.read_text()
+        self.assertLess(len(text), size)
+        card.write_text(text + "x" * (size - len(text)))
+        self.assertEqual(len(card.read_text()), size)
+        return copy
+
+    def kopie_lauf(self, copy, *argv):
+        return subprocess.run([str(copy / "aufgabe"), *argv], env=self.env,
+                              text=True, capture_output=True)
+
+    def aendere_probe(self, mark):
+        """Etwas unter probe/ ändern, damit stand-sichern zu committen hat."""
+        stand = self.data / "probe/stand.md"
+        stand.write_text(stand.read_text() + f"\n{mark}\n")
+
+    def karten_warnungen(self, out):
+        return [line for line in out.splitlines() if line.startswith("WARNUNG:")
+                and "karten/lauf-schleife.md" in line]
+
+    def test_karte_ab_85_prozent_warnt(self):
+        self.create()
+        copy = self.kopie_mit_karte(1275)
+        self.aendere_probe("Warnung 85")
+        before = self.git(self.data, "rev-parse", "HEAD")
+        done = self.kopie_lauf(copy, "stand-sichern", "probe", "Vor Start")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        found = self.karten_warnungen(done.stdout)
+        self.assertEqual(len(found), 1, done.stdout)
+        self.assertIn("karten/lauf-schleife.md: 1275 von 1500 Zeichen (85 %)",
+                      found[0])
+        self.assertIn("schneiden statt kürzen (bd:p6b)", found[0])
+        self.assertNotEqual(self.git(self.data, "rev-parse", "HEAD"), before)
+        last = done.stdout.strip().splitlines()[-1]
+        self.assertIn("Vor Start", last)
+        done = self.kopie_lauf(copy, "einlesen", "probe")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = self.karten_warnungen(done.stdout)
+        self.assertEqual(len(found), 1, done.stdout)
+        self.assertIn("1275 von 1500 Zeichen (85 %)", found[0])
+        self.assertIn("schneiden statt kürzen (bd:p6b)", found[0])
+        self.assertLess(done.stdout.index(found[0]), done.stdout.index("#####"))
+
+    def test_karte_unter_85_prozent_warnt_nicht(self):
+        self.create()
+        copy = self.kopie_mit_karte(1274)
+        self.aendere_probe("Warnung 84")
+        before = self.git(self.data, "rev-parse", "HEAD")
+        done = self.kopie_lauf(copy, "stand-sichern", "probe", "Vor Start")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual(self.karten_warnungen(done.stdout), [], done.stdout)
+        self.assertNotEqual(self.git(self.data, "rev-parse", "HEAD"), before)
+        done = self.kopie_lauf(copy, "einlesen", "probe")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.karten_warnungen(done.stdout), [], done.stdout)
+
+    def test_einlesen_warnt_ueber_100_prozent_ohne_halt(self):
+        self.create()
+        copy = self.kopie_mit_karte(1600)
+        done = self.kopie_lauf(copy, "einlesen", "probe")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = self.karten_warnungen(done.stdout)
+        self.assertEqual(len(found), 1, done.stdout)
+        self.assertIn("1600 von 1500 Zeichen (106 %)", found[0])
+        self.assertLess(done.stdout.index(found[0]), done.stdout.index("#####"))
 
     def test_stand_sichern_haelt_bei_zu_langer_karte(self):
         self.create()

@@ -53,14 +53,14 @@ use; they show where ki-dev still gets in the way.
 |---|---|
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
 | `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
-| `einlesen` | prints rules and state |
-| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status` |
+| `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, never stops because of lengths |
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
-| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree` |
+| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree`; `profil-anlegen` then shows the card ki-dev führt |
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
-| `stand-sichern` | own work: checks lengths, commits in the data folder |
+| `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %), commits in the data folder |
 | `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev; each `--quelle` (required, repeatable) ends up in `metadata.handoff.source_refs` |
 | `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
 
@@ -138,7 +138,7 @@ Waiting across repos uses the dependency
 |---|---|
 | `aufgabe` | the script; without arguments it lists all tasks |
 | `regeln.md` | rules for every manager |
-| `karten/` | rule sections from `regeln.md` that are read one at a time; one limit per card |
+| `karten/` | rule sections from `regeln.md` that are read one at a time; one limit per card; `./aufgabe` prints each in its step |
 | `laeufe.md`, `handgriffe.md` | judgements and handling notes from use |
 | `muster/` | profiles per flow: `materialize`, `implement`, `investigate` |
 | `vorlage/` | starting point for the data folder, `stand.md` and builds |

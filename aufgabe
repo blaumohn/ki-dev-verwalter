@@ -19,11 +19,13 @@ Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
 Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   1. einrichtung-pruefen A REPO      einmal je Auftrag
   2. vorgang-pruefen REPO VORGANG    Feldlängen und Quellenverweise
-  3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen
-  4. stand-sichern A TEXT            stand.md vorher ersetzen
+  3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen;
+                                     zeigt die Karte ki-dev führt
+  4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent
   5. bau-anlegen A LAUF
-  6. lauf-starten A LAUF VORGANG     mit run_in_background, nie mit &
-  7. lauf-status A LAUF              bei Halt oder Ende
+  6. lauf-starten A LAUF VORGANG     mit run_in_background, nie mit &;
+                                     zeigt die Karte Lauf-Schleife
+  7. lauf-status A LAUF              bei Halt oder Ende; zeigt die Karte Lauf-Schleife
   8. lauf-zeile A LAUF               Text für stand-sichern
   9. Ergebnis im Ziel lesen, Vorgang schließen (Urteil, kein Befehl)
  10. bau-entfernen A LAUF
@@ -47,8 +49,12 @@ DATEN = Path(
     os.environ.get("KI_DEV_VERWALTER_DATEN") or ROOT / ".local/var/verwalter"
 ).resolve()
 KI_DEV_REPO = Path(os.environ.get("KI_DEV_REPO") or ROOT.parent / "ki-dev")
-# Karten: Regelabschnitte aus regeln.md, einzeln lesbar, je eine Grenze (9h7)
-KARTEN = ("karten/ki-dev-fuehrt.md", "karten/lauf-schleife.md")
+# Karten: Regelabschnitte aus regeln.md, einzeln lesbar, je eine Grenze (9h7);
+# je Karte die Aufgaben, die sie am Ende ausgeben (b0p)
+KARTEN = {
+    "karten/ki-dev-fuehrt.md": ("profil-anlegen",),
+    "karten/lauf-schleife.md": ("lauf-starten", "lauf-status"),
+}
 # im Repo, sonst in DATEN
 RULES = ("regeln.md", *KARTEN, "laeufe.md", "handgriffe.md")
 SHARED = ("auftraege.md", "runtime.md", "kontingent.md")
@@ -374,6 +380,25 @@ def length_problems(names):
     return found
 
 
+def length_warnings(names):
+    """Dateien ab 85 Prozent ihrer Grenze, auch über 100 Prozent (b0p)."""
+    found = []
+    for name in names:
+        file = place(name)
+        limit = LIMITS.get(name, STAND_LIMIT)
+        if file.is_file() and (size := len(file.read_text())) * 100 >= 85 * limit:
+            found.append(f"WARNUNG: {name}: {size} von {limit} Zeichen "
+                         f"({size * 100 // limit} %): schneiden statt kürzen (bd:p6b)")
+    return found
+
+
+def karte(aufgabe):
+    """Jede Karte, die zu AUFGABE gehört, auf stdout (b0p)."""
+    for name, tasks in KARTEN.items():
+        if aufgabe in tasks:
+            print(f"\n##### {name}\n{place(name).read_text()}")
+
+
 def verwalter_starten(a):
     """Claude als Verwalter starten, Unter-Agenten gesperrt (ws86),
     Modell {modell}, Aufwand {aufwand} (04l)."""
@@ -400,11 +425,19 @@ verwalter_starten.__doc__ = verwalter_starten.__doc__.format(
 
 
 def einlesen(a):
-    """Alles, was beim Start und nach einer Kompaktierung zu lesen ist."""
-    for name in ("regeln.md", *KARTEN, "auftraege.md", "runtime.md", "kontingent.md",
+    """Alles, was beim Start und nach einer Kompaktierung zu lesen ist;
+    Warnungen ab 85 Prozent der Grenze, statt der Karten je Karte die Aufgaben,
+    die sie zeigen (b0p)."""
+    for line in length_warnings([f"{a.A}/stand.md", *LIMITS]):
+        print(line)
+    for name in ("regeln.md", "karten", "auftraege.md", "runtime.md", "kontingent.md",
                  "laeufe.md", "handgriffe.md",
                  f"{a.A}/abweichungen.md", f"{a.A}/betrieb.md", f"{a.A}/stand.md"):
-        if place(name).is_file():
+        if name == "karten":
+            print("\n##### karten")
+            for card, tasks in KARTEN.items():
+                print(f"{card}: ./aufgabe {', '.join(tasks)}")
+        elif place(name).is_file():
             print(f"\n##### {name}\n{place(name).read_text()}")
 
 
@@ -531,7 +564,8 @@ def laeufe(a):
 
 
 def profil_anlegen(a):
-    """Profil aus muster/ für LAUF; nennt, was noch offen ist (q4ld)."""
+    """Profil aus muster/ für LAUF; nennt, was noch offen ist (q4ld),
+    dann die Karte ki-dev führt."""
     match = re.fullmatch(r"([a-z]+)-(([mir])([a-z0-9]+))-\d+", a.LAUF)
     if not match:
         stop(f"LAUF {a.LAUF}: erwartet <präfix>-<m|i|r…>-<n>")
@@ -548,6 +582,7 @@ def profil_anlegen(a):
     print(file)
     for mark in sorted(set(re.findall(r"<[A-Z][A-Za-z]*>", text))):
         print(f"noch offen: {mark}")
+    karte("profil-anlegen")
 
 
 def befund_melden(a):
@@ -636,7 +671,8 @@ def start_problems(lauf, bead):
 
 
 def lauf_starten(a):
-    """Alle Startprüfungen, dann Start; immer mit run_in_background (4h0v.4)."""
+    """Alle Startprüfungen, dann Start; immer mit run_in_background (4h0v.4).
+    Danach die Karte Lauf-Schleife, auch mit --trocken."""
     lauf = Lauf(a.A, a.LAUF)
     if found := start_problems(lauf, a.VORGANG):
         stop(*found)
@@ -644,6 +680,7 @@ def lauf_starten(a):
             str(lauf.profile), "--run-id", lauf.name, a.VORGANG]
     if a.trocken:
         print("cd", lauf.repo, "&&", *argv)
+        karte("lauf-starten")
         return
     # KI_DEV_CLAUDE_AUTH geht durch: API-Schlüssel je Aufruf wählbar (Mensch 8.12.).
     env = dict(os.environ)
@@ -653,16 +690,19 @@ def lauf_starten(a):
             argv, cwd=lauf.repo, env=env, stdout=out, stderr=subprocess.STDOUT,
         )
     print(lauf.out.read_text()[-1500:])
+    karte("lauf-starten")
     sys.exit(code)
 
 
 def lauf_status(a):
-    """Stand des Laufs aus ki-dev und ob sein Prozess lebt (ws86.5)."""
+    """Stand des Laufs aus ki-dev und ob sein Prozess lebt (ws86.5),
+    dann die Karte Lauf-Schleife."""
     lauf = Lauf(a.A, a.LAUF)
     print(run(KI_DEV, "-f", lauf.flow, "status", lauf.name,
               cwd=lauf.repo).stdout)
     alive = held_runs(re.escape(lauf.name))
     print("Prozess läuft" if alive else "kein Prozess")
+    karte("lauf-status")
 
 
 def lauf_zeile(a):
@@ -704,9 +744,13 @@ def bau_entfernen(a):
 
 
 def stand_sichern(a):
-    """Längen prüfen und nur die eigenen Pfade committen."""
-    if found := length_problems([f"{a.A}/stand.md", *LIMITS]):
+    """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent) und nur
+    die eigenen Pfade committen."""
+    names = [f"{a.A}/stand.md", *LIMITS]
+    if found := length_problems(names):
         stop(*found)
+    for line in length_warnings(names):  # nach dem Halt oben alle unter 100 %
+        print(line)
     files = [f for p in ("*.md", "profil-*.toml") for f in (DATEN / a.A).glob(p)]
     run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
     run("git", "add", "--", *files, cwd=DATEN)

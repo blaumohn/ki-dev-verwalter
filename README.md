@@ -50,14 +50,14 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 |---|---|
 | `auftrag-anlegen` | eigene Arbeit: Auftragsordner, Zielzweig und Arbeitsbaum mit `git worktree` (siehe Anfangen) |
 | `verwalter-starten` | startet `claude --model claude-opus-5-5 --effort high`, Unter-Agenten gesperrt |
-| `einlesen` | gibt Regeln und Stand aus |
-| `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf |
+| `einlesen` | gibt Regeln, je Karte eine Zeile mit der Aufgabe, die sie zeigt, und Stand aus; davor Warnungen für Dateien ab 85 % ihrer Grenze, hält nie wegen Längen |
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf; `lauf-starten` (auch mit `--trocken`) und `lauf-status` zeigen danach die Karte Lauf-Schleife |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
 | `vorgang-pruefen`, `lauf-starten` (nur implement) | rufen `python -m ki_dev.source_citations` der aktiven ki-dev-Installation auf (Quellenverweise) |
-| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree` |
+| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree`; `profil-anlegen` zeigt danach die Karte ki-dev führt |
 | `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, ersatzweise `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | liest die Laufsperren (`runs/*/.<lauf>.lock`, gehalten von einem lebenden Prozess) und ruft `ki-dev build-status` für die Bausperre auf |
-| `stand-sichern` | eigene Arbeit: prüft Längen, committet im Datenordner |
+| `stand-sichern` | eigene Arbeit: prüft Längen (warnt ab 85 % der Grenze, hält über 100 %), committet im Datenordner |
 | `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf; jede `--quelle` (Pflicht, wiederholbar) landet in `metadata.handoff.source_refs` |
 | `transkript` | ruft `ki-dev session transcript` auf, Ablage in `<Auftrag>/daten/sitzungen` |
 
@@ -136,7 +136,7 @@ Gewartet wird über die Repo-Grenze mit der Abhängigkeit
 |---|---|
 | `aufgabe` | das Skript; ohne Argument zeigt es alle Aufgaben |
 | `regeln.md` | Regeln für jeden Verwalter |
-| `karten/` | Regelabschnitte aus `regeln.md`, die einzeln gelesen werden; je Karte eine Grenze |
+| `karten/` | Regelabschnitte aus `regeln.md`, die einzeln gelesen werden; je Karte eine Grenze; gibt `./aufgabe` in ihrem Schritt aus |
 | `laeufe.md`, `handgriffe.md` | Urteile und Handgriffe aus dem Betrieb |
 | `muster/` | Profile je Ablauf: `materialize`, `implement`, `investigate` |
 | `vorlage/` | Anfang für Datenordner, `stand.md` und Bau |
