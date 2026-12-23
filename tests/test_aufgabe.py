@@ -29,6 +29,10 @@ case "$*" in
     fi
     echo '{"key": "issue_prefix", "value": "x", "source": "config.yaml"}]' ;;
   *lint*) echo '{"results": []}' ;;
+  *" show "*)
+    [ -n "$BD_SHOW_KAPUTT" ] && { echo "bd-Attrappe: show gescheitert" >&2; exit 1; }
+    if [ -n "$BD_SHOW" ]; then printf '%s\\n' "$BD_SHOW"
+    else echo '[{"id": "bd-1", "metadata": {}}]'; fi ;;
   create*) pwd -P > "$HOME/bd-pwd"; printf '%s\\0' "$@" > "$HOME/bd-create"
     echo '{"id": "x-1"}' ;;
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
@@ -55,6 +59,7 @@ exit 0
 """
 TABLE = "[tool.ki-dev.source_citations]\nfiles = []\n"
 LEER = '{"findings": [], "inventory": {"invalid": []}, "beads_read": true}'
+TIERS = 'model_tiers = ["klein", "mittel", "groß"]\n'
 BEFUND = ('{"findings": [{"place": "x-7 design", "rule": "ref-form", '
           '"match": "aufgabe#L9999", "use": "Zeile prüfen"}], '
           '"inventory": {"invalid": []}, "beads_read": true}')
@@ -84,10 +89,15 @@ class Aufgabe(unittest.TestCase):
         self.git(self.repo, "add", ".")
         self.git(self.repo, "commit", "-q", "-m", "Anfang")
 
-    def ki_dev(self):
-        """~/.local/bin/ki-dev als Symlink auf venv/bin/ki-dev, python daneben."""
+    def ki_dev(self, materialize=None):
+        """~/.local/bin/ki-dev als Symlink auf venv/bin/ki-dev, python daneben;
+        mit MATERIALIZE (Text) auch site-packages/ki_dev/flow/materialize.toml."""
         venv = self.tmp / "ki-dev-inst/current/venv/bin"
         venv.mkdir(parents=True)
+        if materialize is not None:
+            flow = venv.parent / "lib/python3.12/site-packages/ki_dev/flow"
+            flow.mkdir(parents=True)
+            (flow / "materialize.toml").write_text(materialize)
         (venv / "ki-dev").write_text(KI_DEV)
         (venv / "python").write_text(PYTHON)
         for name in ("ki-dev", "python"):
@@ -477,6 +487,108 @@ class Aufgabe(unittest.TestCase):
         (self.repo / "pyproject.toml").write_text("[tool.ki-dev\n")
         err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER)
         self.assertIn("kein gültiges TOML", err)
+        self.assertIsNone(self.aufruf())
+
+    def stufe(self, tier):
+        return json.dumps([{"id": "bd-1", "metadata": {"handoff": {
+            "model_tier": tier, "source_refs": ["aufgabe"]}}}], ensure_ascii=False)
+
+    def test_vorgang_pruefen_stufe_unzulaessig(self):
+        self.ki_dev(TIERS)
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER,
+                        BD_SHOW=self.stufe("gross"))
+        self.assertIn("metadata.handoff.model_tier gross: erlaubt klein, mittel, "
+                      "groß (Ablauf materialize)",
+                      [line.removeprefix("HALT:").strip() for line in err.splitlines()])
+        self.assertNotIn("ungeprüft", err)
+
+    def test_vorgang_pruefen_stufe_kein_text(self):
+        self.ki_dev(TIERS)
+        for tier, shown in ((3, "3"), (None, "null")):
+            err = self.halt("vorgang-pruefen", self.repo, "bd-1",
+                            BD_SHOW=self.stufe(tier))
+            self.assertIn(f"metadata.handoff.model_tier {shown}: erlaubt", err)
+
+    def test_vorgang_pruefen_stufe_erlaubt(self):
+        self.ki_dev(TIERS)
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        done = self.run_task("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER,
+                             BD_SHOW=self.stufe("groß"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("model_tier", done.stderr + done.stdout)
+
+    def test_vorgang_pruefen_stufe_fehlt(self):
+        self.ki_dev()  # ohne materialize.toml
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        for show in (None, '[{"id": "bd-1"}]',
+                     '[{"id": "bd-1", "metadata": {"handoff": {}}}]'):
+            env = {"BD_SHOW": show} if show else {}
+            done = self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                 SC_JSON=LEER, **env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("model_tier", done.stderr + done.stdout)
+            self.assertEqual(done.stderr, "")
+
+    def test_vorgang_pruefen_stufe_ohne_ablauf(self):
+        self.ki_dev()  # ohne materialize.toml
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        done = self.run_task("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER,
+                             BD_SHOW=self.stufe("gross"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = done.stderr.splitlines()
+        self.assertEqual(len(lines), 1, done.stderr)
+        self.assertIn("Hinweis: model_tier ungeprüft", lines[0])
+        self.assertIn("Ablauf materialize nicht gefunden", lines[0])
+        self.assertNotIn("HALT", done.stderr)
+
+    def test_vorgang_pruefen_stufe_ohne_startdatei(self):
+        done = self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                             BD_SHOW=self.stufe("gross"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Hinweis: model_tier ungeprüft", done.stderr)
+        self.assertIn(str(self.tmp / ".local/bin/ki-dev"), done.stderr)
+
+    def test_vorgang_pruefen_stufe_ablauf_unbrauchbar(self):
+        for text in ("model_tiers = [\n", "[flow]\nname = 'materialize'\n",
+                     "model_tiers = []\n", "model_tiers = [1, 2]\n"):
+            with self.subTest(text=text):
+                shutil.rmtree(self.tmp / "ki-dev-inst", ignore_errors=True)
+                shutil.rmtree(self.tmp / ".local", ignore_errors=True)
+                self.ki_dev(text)
+                (self.repo / "pyproject.toml").write_text(TABLE)
+                done = self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                     SC_JSON=LEER, BD_SHOW=self.stufe("gross"))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("Hinweis: model_tier ungeprüft", done.stderr)
+                self.assertIn("materialize.toml", done.stderr)
+                self.assertNotIn("HALT", done.stderr)
+
+    def test_vorgang_pruefen_stufe_in_tabelle(self):
+        self.ki_dev('[flow]\nname = "materialize"\n[flow.handoff]\n'
+                    'model_tiers = ["klein", "mittel", "groß"]\n')
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1",
+                        BD_SHOW=self.stufe("gross"))
+        self.assertIn("erlaubt klein, mittel, groß (Ablauf materialize)", err)
+
+    def test_vorgang_pruefen_bd_show_scheitert(self):
+        self.ki_dev(TIERS)
+        (self.repo / "pyproject.toml").write_text(TABLE)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER,
+                        BD_SHOW_KAPUTT="1")
+        self.assertIn("bd --readonly show bd-1 --json", err)
+        for show in ("kein json", "{}", "[]", "[1]"):
+            err = self.halt("vorgang-pruefen", self.repo, "bd-1", SC_JSON=LEER,
+                            BD_SHOW=show)
+            self.assertIn("bd show bd-1 --json", err)
+
+    def test_vorgang_pruefen_stufe_ohne_tabelle(self):
+        self.ki_dev(TIERS)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1",
+                        BD_SHOW=self.stufe("gross"))
+        self.assertIn("ohne tool.ki-dev.source_citations", err)
+        self.assertIn("metadata.handoff.model_tier gross: erlaubt klein, mittel, "
+                      "groß (Ablauf materialize)", err)
         self.assertIsNone(self.aufruf())
 
     def lauf_mit_tabelle(self, lauf):

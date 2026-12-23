@@ -19,7 +19,7 @@ Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
 
 Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   1. einrichtung-pruefen A REPO      einmal je Auftrag
-  2. vorgang-pruefen REPO VORGANG    Feldlängen und Quellenverweise
+  2. vorgang-pruefen REPO VORGANG    Feldlängen, Quellenverweise und Modellstufe
   3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen;
                                      zeigt die Karte ki-dev führt
   4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent,
@@ -317,6 +317,84 @@ def too_long(repo, bead):
     return found
 
 
+def ki_dev_python():
+    """Interpreter der aktiven ki-dev-Runtime neben der aufgelösten Startdatei."""
+    return KI_DEV.resolve().parent / "python"
+
+
+def find_key(data, key):
+    """Erster Wert von KEY im TOML-Baum, oben oder in Tabellen, sonst None."""
+    if isinstance(data, dict):
+        if key in data:
+            return data[key]
+        children = data.values()
+    elif isinstance(data, list):
+        children = data
+    else:
+        return None
+    for child in children:
+        if isinstance(child, (dict, list)):
+            value = find_key(child, key)
+            if value is not None:
+                return value
+    return None
+
+
+def model_tiers():
+    """model_tiers aus materialize.toml der aktiven ki-dev-Installation (jxv).
+
+    Liest nur die Datei, ruft den Interpreter nicht auf. Gibt (Werte, None)
+    oder (None, Grund) zurück.
+    """
+    if not KI_DEV.exists():
+        return None, f"ki-dev-Startdatei fehlt: {KI_DEV}"
+    venv = ki_dev_python().parent.parent
+    pattern = "lib/python*/site-packages/ki_dev/flow/materialize.toml"
+    files = sorted(venv.glob(pattern))
+    if len(files) != 1:
+        return None, f"{len(files)} Treffer für {venv / pattern}"
+    try:
+        data = tomllib.loads(files[0].read_text())
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as error:
+        return None, f"{files[0]}: kein gültiges TOML ({error})"
+    tiers = find_key(data, "model_tiers")
+    if (not isinstance(tiers, list) or not tiers
+            or not all(isinstance(t, str) for t in tiers)):
+        return None, f"{files[0]}: model_tiers fehlt oder ist ungültig"
+    return tiers, None
+
+
+def tier_problems(repo, bead):
+    """metadata.handoff.model_tier des Vorgangs gegen den Ablauf materialize (jxv).
+
+    Fehlt das Feld, keine Meldung. Ist der Ablauf nicht lesbar, nur ein
+    Hinweis auf stderr: die Prüfung gilt dann als nicht ausgeführt.
+    """
+    done = run("bd", "--readonly", "show", bead, "--json", cwd=repo)
+    try:
+        items = json.loads(done.stdout)
+    except ValueError:
+        items = None
+    if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+        stop(f"bd show {bead} --json in {repo}: keine Liste von Vorgängen",
+             done.stdout.strip()[:200] or "keine Ausgabe")
+    metadata = items[0].get("metadata")
+    handoff = metadata.get("handoff") if isinstance(metadata, dict) else None
+    if not isinstance(handoff, dict) or "model_tier" not in handoff:
+        return []
+    tier = handoff["model_tier"]
+    tiers, reason = model_tiers()
+    if tiers is None:
+        print(f"Hinweis: model_tier ungeprüft: Ablauf materialize nicht "
+              f"gefunden ({reason})", file=sys.stderr)
+        return []
+    if isinstance(tier, str) and tier in tiers:
+        return []
+    shown = tier if isinstance(tier, str) else json.dumps(tier, ensure_ascii=False)
+    return [f"metadata.handoff.model_tier {shown}: erlaubt "
+            f"{', '.join(tiers)} (Ablauf materialize)"]
+
+
 def citation_problems(repo):
     """Befunde von ki_dev.source_citations der aktiven ki-dev-Installation (dtd).
 
@@ -336,7 +414,7 @@ def citation_problems(repo):
         return []
     if not KI_DEV.exists():
         return [f"ki-dev-Startdatei fehlt: {KI_DEV}"]
-    python = KI_DEV.resolve().parent / "python"
+    python = ki_dev_python()
     if not python.is_file():
         return [f"ki-dev-Interpreter fehlt: {python}"]
     done = run(python, "-I", "-m", "ki_dev.source_citations", "--json",
@@ -567,9 +645,11 @@ def einrichtung_pruefen(a):
 
 
 def vorgang_pruefen(a):
-    """Vorgang: kein Feld über der Grenze, Quellenverweise gültig (xwn7, iuua, dtd)."""
+    """Vorgang: kein Feld über der Grenze, Quellenverweise gültig, Modellstufe
+    erlaubt (xwn7, iuua, dtd, jxv)."""
     found = too_long(a.REPO, a.VORGANG)
     found += citation_problems(Path(a.REPO).resolve())
+    found += tier_problems(a.REPO, a.VORGANG)
     if found:
         stop(*found)
     print("kein Feld zu lang, Quellenverweise geprüft oder ohne Tabelle")
