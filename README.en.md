@@ -54,7 +54,7 @@ use; they show where ki-dev still gets in the way.
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
 | `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
 | `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, also for the job's `abweichungen.md` and `betrieb.md`, never stops because of lengths |
-| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife |
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife; for implement, `lauf-starten` halts if the build's HEAD is not on the target branch |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree`; `profil-anlegen` then shows the card ki-dev führt |

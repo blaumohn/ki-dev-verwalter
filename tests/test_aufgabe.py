@@ -464,6 +464,66 @@ class Aufgabe(unittest.TestCase):
         self.assertIn("-f materialize start --profile", out)
         self.assertIsNone(self.aufruf())
 
+    def commit_in(self, folder, subject):
+        (folder / "neu.txt").write_text(subject + "\n")
+        self.git(folder, "add", "neu.txt")
+        self.git(folder, "commit", "-q", "-m", subject)
+        return self.git(folder, "log", "-1", "--format=%h").strip()
+
+    def test_lauf_starten_haelt_bei_bau_ueber_zielzweig(self):
+        lauf = "probe-ix3-1"
+        build = self.lauf_mit_tabelle(lauf)
+        commit = self.commit_in(build, "ki-dev: Review-Arbeitsstand")
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                             SC_JSON=LEER)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        line = next(x for x in done.stderr.splitlines() if commit in x)
+        self.assertIn("HALT:", done.stderr)
+        for part in ("„ki-dev: Review-Arbeitsstand“", "ki-dev-ziel-probe",
+                     "handgriffe.md", "Folgelauf auf demselben Bau"):
+            self.assertIn(part, line)
+        self.assertNotIn("start --profile", done.stdout)
+        self.assertNotIn("#####", done.stdout + done.stderr)
+        # ohne --trocken: ki-dev start wird nicht aufgerufen
+        done = self.run_task("lauf-starten", "probe", lauf, "bd-1", SC_JSON=LEER)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(commit, done.stderr)
+        self.assertFalse((self.data / f"probe/daten/{lauf}.out").exists())
+
+    def test_lauf_starten_zielzweig_weitergerueckt(self):
+        lauf = "probe-ix3-1"
+        self.lauf_mit_tabelle(lauf)
+        self.commit_in(self.data / "probe/ziel", "Weiter auf dem Zielzweig")
+        out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                      SC_JSON=LEER)
+        self.assertIn("-f implement start --profile", out)
+
+    def ohne_basispruefung(self, lauf, flow):
+        build = self.lauf_mit_tabelle(lauf)
+        self.commit_in(build, "ki-dev: Review-Arbeitsstand")
+        out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1")
+        self.assertIn(f"-f {flow} start --profile", out)
+
+    def test_lauf_starten_materialize_ohne_basispruefung(self):
+        self.ohne_basispruefung("probe-mx3-1", "materialize")
+
+    def test_lauf_starten_investigate_ohne_basispruefung(self):
+        self.ohne_basispruefung("probe-rx3-1", "investigate")
+
+    def test_lauf_starten_zielzweig_unbekannt(self):
+        lauf = "probe-ix3-1"
+        self.lauf_mit_tabelle(lauf)
+        profile = self.data / "probe/profil-ix3.toml"
+        text = profile.read_text()
+        self.assertIn('"refs/heads/ki-dev-ziel-probe"', text)
+        profile.write_text(text.replace('"refs/heads/ki-dev-ziel-probe"',
+                                        '"refs/heads/ki-dev-ziel-fehlt"'))
+        self.ok("stand-sichern", "probe", "Zweig geändert")
+        err = self.halt("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                        SC_JSON=LEER)
+        self.assertIn("ki-dev-ziel-fehlt", err)
+        self.assertNotIn("Traceback", err)
+
     def test_befund_melden_ohne_ki_dev_repo(self):
         self.assertIn("KI_DEV_REPO", self.halt(*self.befund()))
 

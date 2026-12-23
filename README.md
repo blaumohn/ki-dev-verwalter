@@ -51,7 +51,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | `auftrag-anlegen` | eigene Arbeit: Auftragsordner, Zielzweig und Arbeitsbaum mit `git worktree` (siehe Anfangen) |
 | `verwalter-starten` | startet `claude --model claude-opus-5-5 --effort high`, Unter-Agenten gesperrt |
 | `einlesen` | gibt Regeln, je Karte eine Zeile mit der Aufgabe, die sie zeigt, und Stand aus; davor Warnungen für Dateien ab 85 % ihrer Grenze, auch für `abweichungen.md` und `betrieb.md` des Auftrags, hält nie wegen Längen |
-| `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf; `lauf-starten` (auch mit `--trocken`) und `lauf-status` zeigen danach die Karte Lauf-Schleife |
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf; `lauf-starten` (auch mit `--trocken`) und `lauf-status` zeigen danach die Karte Lauf-Schleife; `lauf-starten` hält bei implement, wenn HEAD des Baus nicht auf dem Zielzweig liegt |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
 | `vorgang-pruefen`, `lauf-starten` (nur implement) | rufen `python -m ki_dev.source_citations` der aktiven ki-dev-Installation auf (Quellenverweise) |
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree`; `profil-anlegen` zeigt danach die Karte ki-dev führt |

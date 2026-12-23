@@ -638,6 +638,26 @@ def bau_anlegen(a):
     print(f"{lauf.build} ab {lauf.ref}")
 
 
+def base_problems(lauf):
+    """Befund, wenn HEAD des Baus nicht auf dem Zielzweig liegt (i1q).
+
+    HEAD gleich oder Vorfahr von lauf.ref: kein Befund. Der Bau ist ein
+    Arbeitsbaum von lauf.repo und teilt dessen Refs.
+    """
+    done = run("git", "-C", lauf.build, "merge-base", "--is-ancestor",
+               "HEAD", lauf.ref, check=False)
+    if done.returncode == 0:
+        return []
+    if done.returncode == 1:
+        head = run("git", "-C", lauf.build, "log", "-1",
+                   "--format=%h %s").stdout.strip()
+        commit, _, subject = head.partition(" ")
+        return [f"Bau-HEAD {commit} „{subject}“ liegt nicht auf {lauf.ref}: "
+                "handgriffe.md, Folgelauf auf demselben Bau"]
+    error = (done.stderr.strip() or done.stdout.strip()).split("\n")[0]
+    return [f"Zielzweig {lauf.ref} nicht prüfbar: {error}"]
+
+
 def start_problems(lauf, bead):
     found = []
     build, problem = build_status()
@@ -661,6 +681,7 @@ def start_problems(lauf, bead):
         found += setup_problems(lauf.repo, lauf.build)
         if lauf.flow == "implement":  # nur dessen Vorlauf prüft die Verweise
             found += citation_problems(lauf.build)
+            found += base_problems(lauf)
     long = too_long(lauf.repo, bead)
     if lauf.flow == "materialize":
         for line in long:
