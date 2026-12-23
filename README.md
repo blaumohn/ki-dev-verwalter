@@ -57,7 +57,8 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | eigene Arbeit: Profil aus `muster/`, Arbeitskopie mit `git worktree`; `profil-anlegen` zeigt danach die Karte ki-dev führt |
 | `kontingent` | liest den jüngsten Kontingent-Messwert aus den ki-dev-Laufdaten (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, ersatzweise `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | liest die Laufsperren (`runs/*/.<lauf>.lock`, gehalten von einem lebenden Prozess) und ruft `ki-dev build-status` für die Bausperre auf |
-| `stand-sichern` | eigene Arbeit: prüft Längen (warnt ab 85 % der Grenze, hält über 100 %), committet im Datenordner |
+| `offen` | eigene Arbeit: listet die offenen Fragen an den Menschen aus `stand.md` aller Aufträge, je mit Auftrag und Ersatzwahl; endet mit Exit 1, wenn einer Frage die Ersatzwahl fehlt |
+| `stand-sichern` | eigene Arbeit: prüft Längen (warnt ab 85 % der Grenze, hält über 100 %), warnt vor Fragen, die seit dem letzten Commit aus „Wartet auf den Menschen“ verschwunden sind, committet im Datenordner |
 | `befund-melden` | ruft `bd create` mit Label `verwalter-befund` im bd von `--repo` oder ki-dev auf; jede `--quelle` (Pflicht, wiederholbar) landet in `metadata.handoff.source_refs` |
 | `transkript` | ruft `ki-dev session transcript` auf, Ablage in `<Auftrag>/daten/sitzungen` |
 
@@ -106,6 +107,19 @@ lint:
         design: 4000
         acceptance_criteria: 2000
         notes: 600
+```
+
+Fragen an den Menschen stehen in `<Auftrag>/stand.md` unter
+„## Wartet auf den Menschen“, je Frage ein Punkt „- …“. Im selben Punkt,
+üblich als eingerückte Folgezeile, steht hinter „Ohne Antwort:“ die
+Ersatzwahl: was der Verwalter tut, wenn keine Antwort kommt.
+`./aufgabe offen` listet alle Fragen aller Aufträge an einer Stelle.
+
+```markdown
+## Wartet auf den Menschen
+
+- Soll der Zielzweig neu ab main beginnen?
+  Ohne Antwort: Der Verwalter arbeitet auf dem bestehenden Zielzweig weiter.
 ```
 
 `verwalter-starten` startet Claude Code in diesem Ordner, ohne

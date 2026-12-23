@@ -724,6 +724,119 @@ class Aufgabe(unittest.TestCase):
         self.assertLess(time.monotonic() - begin, 5)
 
 
+    # offene Fragen an den Menschen (0i6)
+    def wartet(self, name, punkte):
+        """Abschnitt „Wartet auf den Menschen“ in NAME/stand.md ersetzen."""
+        file = self.data / name / "stand.md"
+        head, rest = file.read_text().split("## Wartet auf den Menschen\n", 1)
+        tail = rest[rest.index("\n## "):]
+        file.write_text(f"{head}## Wartet auf den Menschen\n\n{punkte}{tail}")
+
+    def zwei_auftraege(self):
+        self.create()
+        self.ok("auftrag-anlegen", "zweit", self.repo, "ki-dev-ziel-zweit")
+
+    def test_offen_listet_fragen_beider_auftraege(self):
+        self.zwei_auftraege()
+        self.wartet("probe", "- Welche Datenbank?\n  Ohne Antwort: SQLite.\n"
+                             "- Zielzweig neu\n  ab main?\n"
+                             "  Ohne Antwort: bestehender Zweig.\n")
+        self.wartet("zweit", "- Darf der Lauf nachts?   Ohne Antwort: nein.\n")
+        self.assertEqual(self.ok("offen").splitlines(), [
+            "probe: Welche Datenbank? | Ohne Antwort: SQLite.",
+            "probe: Zielzweig neu ab main? | Ohne Antwort: bestehender Zweig.",
+            "zweit: Darf der Lauf nachts? | Ohne Antwort: nein.",
+        ])
+
+    def test_offen_frage_ohne_ersatzwahl_endet_mit_fehler(self):
+        self.zwei_auftraege()
+        self.wartet("probe", "- Welche Datenbank?\n"
+                             "- Wer prüft?\n  Ohne Antwort:\n"
+                             "- Welcher Zweig?\n  Ohne Antwort: der alte.\n")
+        self.wartet("zweit", "- Darf der Lauf nachts?\n  Ohne Antwort: nein.\n")
+        done = self.run_task("offen")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("probe: Welche Datenbank?", done.stderr)
+        self.assertIn("probe: Wer prüft?", done.stderr)
+        self.assertNotIn("Welcher Zweig", done.stderr)
+        for line in ("probe: Welche Datenbank?", "probe: Wer prüft?",
+                     "probe: Welcher Zweig? | Ohne Antwort: der alte.",
+                     "zweit: Darf der Lauf nachts? | Ohne Antwort: nein."):
+            self.assertIn(line, done.stdout)
+
+    def test_offen_ohne_abschnitt_oder_punkte(self):
+        self.zwei_auftraege()
+        file = self.data / "probe/stand.md"
+        file.write_text(file.read_text().replace(
+            "## Wartet auf den Menschen", "## Erledigt"))
+        self.wartet("zweit", "Nichts offen.\n")
+        self.assertEqual(self.ok("offen"), "")
+
+    def test_offen_nach_auftrag_anlegen(self):
+        self.create()
+        self.assertEqual(self.ok("offen").splitlines(), [
+            "probe: Auftrag in eigenen Worten. | Ohne Antwort: Der Verwalter "
+            "startet nichts und fragt beim nächsten Start erneut.",
+        ])
+
+    def test_stand_sichern_warnt_bei_entfernter_frage(self):
+        self.create()
+        self.wartet("probe", "- Welche Datenbank?\n  Ohne Antwort: SQLite.\n"
+                             "- Wer prüft?\n  Ohne Antwort: der Verwalter.\n")
+        self.ok("stand-sichern", "probe", "zwei Fragen")
+        self.wartet("probe", "- Wer prüft?\n  Ohne Antwort: der Verwalter.\n")
+        out = self.ok("stand-sichern", "probe", "eine Frage weg")
+        self.assertIn("WARNUNG: probe/stand.md: Frage seit dem letzten Commit "
+                      "entfernt: Welche Datenbank? (bd:0i6)", out)
+        self.assertNotIn("Wer prüft", out)
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+        self.assertIn("eine Frage weg", self.git(self.data, "log", "-1"))
+
+    def test_stand_sichern_geaenderte_ersatzwahl_warnt_nicht(self):
+        self.create()
+        self.wartet("probe", "- Welche Datenbank?\n  Ohne Antwort: SQLite.\n")
+        self.ok("stand-sichern", "probe", "Frage")
+        self.wartet("probe", "- Welche  Datenbank?\n  Ohne Antwort: Postgres.\n")
+        out = self.ok("stand-sichern", "probe", "andere Ersatzwahl")
+        self.assertNotIn("Frage seit dem letzten Commit", out)
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+
+    def test_stand_sichern_neuer_auftrag_ohne_fragenwarnung(self):
+        self.create()
+        (self.data / "neu").mkdir()
+        (self.data / "neu/stand.md").write_text(
+            "# Stand neu\n\n## Wartet auf den Menschen\n\n- Was tun?\n")
+        out = self.ok("stand-sichern", "neu", "neuer Auftrag")
+        self.assertNotIn("Frage seit dem letzten Commit", out)
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+
+    def alte_form(self):
+        """stand.md in heutiger Form: Fragen ohne „Ohne Antwort:“, ohne Rang."""
+        self.create()
+        self.wartet("probe", "- Auftrag in eigenen Worten.\n- Zweig klären.\n")
+        self.git(self.data, "commit", "-q", "-am", "alte Form")
+
+    def test_stand_sichern_mit_alter_form(self):
+        self.alte_form()
+        self.wartet("probe", "- Zweig klären.\nHinweis ohne Punkt.\n")
+        out = self.ok("stand-sichern", "probe", "alte Form weiter")
+        self.assertIn("Frage seit dem letzten Commit entfernt: "
+                      "Auftrag in eigenen Worten.", out)
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+        self.assertIn("alte Form weiter", self.git(self.data, "log", "-1"))
+
+    def test_einlesen_mit_alter_form(self):
+        self.alte_form()
+        self.assertIn("- Zweig klären.", self.ok("einlesen", "probe"))
+        self.assertEqual(self.run_task("offen").returncode, 1)
+
+    def test_readme_nennt_offen_und_form(self):
+        for name in ("README.md", "README.en.md"):
+            text = (SCRIPT.parent / name).read_text()
+            self.assertIn("| `offen` |", text, name)
+            self.assertIn("Ohne Antwort:", text, name)
+
+
 class MaterializeMuster(unittest.TestCase):
     def test_flow_limits_schwellen(self):
         with open(SCRIPT.parent / "muster/materialize.toml", "rb") as f:

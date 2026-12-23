@@ -22,7 +22,11 @@ Im Vorgangsgraphen des Ziel-Repos (bd).
 
 ## Wartet auf den Menschen
 
+Je Frage ein Punkt „- …“, darin „Ohne Antwort: …“ mit der Wahl des
+Verwalters ohne Antwort (`./aufgabe offen`).
+
 - Auftrag in eigenen Worten.
+  Ohne Antwort: Der Verwalter startet nichts und fragt beim nächsten Start erneut.
 
 ## Dem Menschen zu melden
 

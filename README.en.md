@@ -60,7 +60,8 @@ use; they show where ki-dev still gets in the way.
 | `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree`; `profil-anlegen` then shows the card ki-dev führt |
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
-| `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %), commits in the data folder |
+| `offen` | own work: lists the open questions to the human from `stand.md` of all jobs, each with job and fallback choice; exits with 1 if a question lacks its fallback choice |
+| `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %), warns about questions removed from „Wartet auf den Menschen“ since the last commit, commits in the data folder |
 | `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev; each `--quelle` (required, repeatable) ends up in `metadata.handoff.source_refs` |
 | `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
 
@@ -108,6 +109,19 @@ lint:
         design: 4000
         acceptance_criteria: 2000
         notes: 600
+```
+
+Questions to the human live in `<job>/stand.md` under
+„## Wartet auf den Menschen“, one item „- …“ per question. In the same
+item, usually as an indented continuation line, the fallback choice
+follows the marker „Ohne Antwort:“: what the manager does if no answer
+comes. `./aufgabe offen` lists all questions of all jobs in one place.
+
+```markdown
+## Wartet auf den Menschen
+
+- Soll der Zielzweig neu ab main beginnen?
+  Ohne Antwort: Der Verwalter arbeitet auf dem bestehenden Zielzweig weiter.
 ```
 
 `verwalter-starten` starts Claude Code in this folder, without

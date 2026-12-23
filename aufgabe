@@ -12,6 +12,7 @@ in diesem Repo oder KI_DEV_VERWALTER_DATEN. Das ki-dev-Repo (für
 befund-melden ohne --repo und transkript) ist der Nachbarordner ki-dev oder KI_DEV_REPO.
 
 Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
+Offene Fragen an den Menschen aus allen Aufträgen: offen (0i6).
 
 Jede Aufgabe außer verwalter-starten prüft in einer Claude-Sitzung zuerst
 Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
@@ -79,6 +80,8 @@ VERWALTER_AUFWAND = "high"
 SITZUNG_WARTEN = 15  # Sekunden; KI_DEV_VERWALTER_SITZUNG_WARTEN (ud5)
 SITZUNG_ENDE = 256 * 1024  # nur so viel vom Ende der Rohdatei lesen
 FIELDS = ("description", "design", "acceptance_criteria", "notes")
+WARTET = "Wartet auf den Menschen"  # Abschnitt der Fragen in stand.md (0i6)
+ERSATZ = "Ohne Antwort:"  # Marker der Ersatzwahl einer Frage (0i6)
 
 
 def stop(*lines):
@@ -743,13 +746,69 @@ def bau_entfernen(a):
     print(f"{lauf.build} und {lauf.branch} entfernt")
 
 
+def fragen(text):
+    """[(frage, ersatzwahl)] aus „## Wartet auf den Menschen“ (0i6).
+
+    Ein Punkt beginnt mit „- “ am Zeilenanfang, eingerückte Folgezeilen gehören
+    dazu. Die Ersatzwahl steht hinter „Ohne Antwort:“, leer heißt sie fehlt.
+    Frage und Ersatzwahl mit Leerraum zu je einem Leerzeichen zusammengefasst.
+    """
+    points, inside, current = [], False, None
+    for line in text.splitlines():
+        if line.startswith("#"):
+            inside, current = line.strip() == f"## {WARTET}", None
+        elif not inside:
+            continue
+        elif line.startswith("- "):
+            current = [line[2:]]
+            points.append(current)
+        elif current is not None and line[:1].isspace() and line.strip():
+            current.append(line)
+        elif line.strip():
+            current = None
+    found = []
+    for point in points:
+        frage, _, wahl = " ".join(point).partition(ERSATZ)
+        found.append((" ".join(frage.split()), " ".join(wahl.split())))
+    return found
+
+
+def offen(a):
+    """Offene Fragen an den Menschen aus stand.md aller Aufträge, je mit
+    Ersatzwahl; Exit 1, wenn einer Frage die Ersatzwahl fehlt (0i6)."""
+    folders = sorted(p for p in DATEN.iterdir() if (p / "stand.md").is_file()) \
+        if DATEN.is_dir() else []
+    missing = []
+    for folder in folders:
+        for frage, wahl in fragen((folder / "stand.md").read_text()):
+            print(f"{folder.name}: {frage} | {ERSATZ} {wahl}".rstrip())
+            if not wahl:
+                missing.append(f"{folder.name}: {frage} | {ERSATZ} fehlt")
+    if missing:
+        stop(*missing)
+
+
+def fragen_warnungen(a):
+    """Fragen, die seit dem letzten Commit aus stand.md verschwunden sind;
+    nur Warnungen, nie ein Halt (0i6)."""
+    old = run("git", "show", f"HEAD:{a.A}/stand.md", cwd=DATEN, check=False)
+    if old.returncode:
+        return []
+    new = {frage for frage, _ in fragen((DATEN / a.A / "stand.md").read_text())}
+    return [f"WARNUNG: {a.A}/stand.md: Frage seit dem letzten Commit entfernt: "
+            f"{frage} (bd:0i6)"
+            for frage, _ in fragen(old.stdout) if frage not in new]
+
+
 def stand_sichern(a):
-    """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent) und nur
-    die eigenen Pfade committen."""
+    """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent), vor
+    entfernten Fragen warnen (0i6) und nur die eigenen Pfade committen."""
     names = [f"{a.A}/stand.md", *LIMITS]
     if found := length_problems(names):
         stop(*found)
     for line in length_warnings(names):  # nach dem Halt oben alle unter 100 %
+        print(line)
+    for line in dict.fromkeys(fragen_warnungen(a)):
         print(line)
     files = [f for p in ("*.md", "profil-*.toml") for f in (DATEN / a.A).glob(p)]
     run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
@@ -766,6 +825,7 @@ TASKS = {
     "vorgang-pruefen": (vorgang_pruefen, ["REPO", "VORGANG"]),
     "kontingent": (kontingent, []),
     "laeufe": (laeufe, []),
+    "offen": (offen, []),
     "profil-anlegen": (profil_anlegen, ["A", "LAUF", "VORGANG", "ZIEL"]),
     "bau-anlegen": (bau_anlegen, ["A", "LAUF"]),
     "lauf-starten": (lauf_starten, ["A", "LAUF", "VORGANG"]),
