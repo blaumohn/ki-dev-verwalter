@@ -893,6 +893,112 @@ exec "{real}" "$@"
         self.assertIn("- Zweig klären.", self.ok("einlesen", "probe"))
         self.assertEqual(self.run_task("offen").returncode, 1)
 
+    def probe_datei(self, name, size):
+        (self.data / "probe" / name).write_text("x" * size)
+
+    def nur_warnungen(self, out):
+        """Zeilen WARNUNG zu probe/abweichungen.md und probe/betrieb.md (60f)."""
+        return [line for line in out.splitlines() if line.startswith("WARNUNG:")
+                and ("probe/abweichungen.md" in line or "probe/betrieb.md" in line)]
+
+    def stand_sichern_committet(self, text):
+        before = self.git(self.data, "rev-parse", "HEAD")
+        out = self.ok("stand-sichern", "probe", text)
+        self.assertNotEqual(self.git(self.data, "rev-parse", "HEAD"), before)
+        self.assertIn(text, out.strip().splitlines()[-1])
+        return out
+
+    def test_stand_sichern_warnt_fuer_abweichungen_ab_85_prozent(self):
+        self.create()
+        self.probe_datei("abweichungen.md", 4300)
+        found = self.nur_warnungen(self.stand_sichern_committet("Abweichungen 86"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("WARNUNG: probe/abweichungen.md: 4300 von 5000 Zeichen (86 %)",
+                      found[0])
+
+    def test_stand_sichern_warnt_fuer_betrieb_ab_85_prozent(self):
+        self.create()
+        self.probe_datei("betrieb.md", 4250)
+        found = self.nur_warnungen(self.stand_sichern_committet("Betrieb 85"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("WARNUNG: probe/betrieb.md: 4250 von 5000 Zeichen (85 %)",
+                      found[0])
+
+    def test_einlesen_warnt_fuer_abweichungen_und_betrieb(self):
+        self.create()
+        self.probe_datei("abweichungen.md", 4300)
+        self.probe_datei("betrieb.md", 4300)
+        out = self.ok("einlesen", "probe")
+        found = self.nur_warnungen(out)
+        self.assertEqual(len(found), 2, found)
+        self.assertIn("WARNUNG: probe/abweichungen.md: 4300 von 5000", found[0])
+        self.assertIn("WARNUNG: probe/betrieb.md: 4300 von 5000", found[1])
+        for line in found:
+            self.assertLess(out.index(line), out.index("#####"))
+
+    def test_stand_sichern_warnt_ueber_100_prozent_ohne_halt(self):
+        self.create()
+        self.probe_datei("abweichungen.md", 7200)
+        found = self.nur_warnungen(self.stand_sichern_committet("Abweichungen 144"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("probe/abweichungen.md: 7200 von 5000 Zeichen (144 %)",
+                      found[0])
+
+    def test_einlesen_gibt_zu_langen_betrieb_ganz_aus(self):
+        self.create()
+        self.probe_datei("betrieb.md", 7200)
+        out = self.ok("einlesen", "probe")
+        self.assertIn("probe/betrieb.md: 7200 von 5000 Zeichen (144 %)", out)
+        self.assertIn("##### probe/betrieb.md\n" + "x" * 7200 + "\n", out)
+
+    def test_unter_85_prozent_keine_warnung_fuer_abweichungen_und_betrieb(self):
+        self.create()
+        self.probe_datei("abweichungen.md", 4249)
+        self.probe_datei("betrieb.md", 4249)
+        out = self.stand_sichern_committet("unter 85")
+        self.assertEqual(self.nur_warnungen(out), [], out)
+        out = self.ok("einlesen", "probe")
+        self.assertEqual(self.nur_warnungen(out), [], out)
+
+    def test_stand_sichern_nennt_zeichen_des_auftragsordners(self):
+        self.create()
+        folder = self.data / "probe"
+        self.probe_datei("abweichungen.md", 4300)
+        (folder / "profil-ix1.toml").write_text("[ki]\nname = 'ix1'\n")
+        (folder / "notiz.txt").write_text("y" * 100)
+        (folder / "unter").mkdir()
+        (folder / "unter/tief.md").write_text("z" * 1000)
+        size = sum(len(f.read_text()) for p in ("*.md", "profil-*.toml")
+                   for f in folder.glob(p))
+        out = self.stand_sichern_committet("Ordnergröße")
+        lines = out.splitlines()
+        line = f"Auftragsordner probe: {size} Zeichen"
+        self.assertIn(line, lines)
+        self.assertNotIn(f"Auftragsordner probe: {size + 1000} Zeichen", lines)
+        self.assertEqual(lines.index(line), len(lines) - 2, out)
+        self.assertLess(lines.index(self.nur_warnungen(out)[0]), lines.index(line))
+        self.assertGreater(size, 4300 + len("[ki]\nname = 'ix1'\n"))
+
+    def test_stand_sichern_haelt_bei_zu_langem_stand(self):
+        self.create()
+        stand = self.data / "probe/stand.md"
+        stand.write_text(stand.read_text() + "x" * 5000)
+        before = self.git(self.data, "rev-parse", "HEAD")
+        err = self.halt("stand-sichern", "probe", "zu lang")
+        self.assertIn("probe/stand.md:", err)
+        self.assertEqual(self.git(self.data, "rev-parse", "HEAD"), before)
+
+    def test_readme_nennt_nur_warnung_und_ordnergroesse(self):
+        for name in ("README.md", "README.en.md"):
+            lines = (SCRIPT.parent / name).read_text().splitlines()
+            for task in ("einlesen", "stand-sichern"):
+                row = next(l for l in lines if l.startswith(f"| `{task}` |"))
+                self.assertIn("`abweichungen.md`", row, (name, task))
+                self.assertIn("`betrieb.md`", row, (name, task))
+            row = next(l for l in lines if l.startswith("| `stand-sichern` |"))
+            self.assertIn("Auftragsordner" if name == "README.md" else "job folder",
+                          row, name)
+
     def test_readme_nennt_offen_und_form(self):
         for name in ("README.md", "README.en.md"):
             text = (SCRIPT.parent / name).read_text()

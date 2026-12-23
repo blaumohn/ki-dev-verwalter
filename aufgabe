@@ -22,7 +22,9 @@ Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   2. vorgang-pruefen REPO VORGANG    Feldlängen und Quellenverweise
   3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen;
                                      zeigt die Karte ki-dev führt
-  4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent
+  4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent,
+                                     auch für abweichungen.md und betrieb.md (nur
+                                     Warnung); nennt die Zeichen des Auftragsordners
   5. bau-anlegen A LAUF
   6. lauf-starten A LAUF VORGANG     mit run_in_background, nie mit &;
                                      zeigt die Karte Lauf-Schleife
@@ -431,7 +433,7 @@ def einlesen(a):
     """Alles, was beim Start und nach einer Kompaktierung zu lesen ist;
     Warnungen ab 85 Prozent der Grenze, statt der Karten je Karte die Aufgaben,
     die sie zeigen (b0p)."""
-    for line in length_warnings([f"{a.A}/stand.md", *LIMITS]):
+    for line in length_warnings([f"{a.A}/stand.md", *LIMITS, *nur_warnung(a)]):
         print(line)
     for name in ("regeln.md", "karten", "auftraege.md", "runtime.md", "kontingent.md",
                  "laeufe.md", "handgriffe.md",
@@ -800,19 +802,28 @@ def fragen_warnungen(a):
             for frage, _ in fragen(old.stdout) if frage not in new]
 
 
+def nur_warnung(a):
+    """Dateien, die einlesen ausgibt und die nur warnen, nie halten (60f)."""
+    return [f"{a.A}/abweichungen.md", f"{a.A}/betrieb.md"]
+
+
 def stand_sichern(a):
-    """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent), vor
-    entfernten Fragen warnen (0i6) und nur die eigenen Pfade committen.
+    """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent; für
+    abweichungen.md und betrieb.md nur Warnung, 60f), vor entfernten Fragen
+    warnen (0i6), die Zeichen des Auftragsordners nennen (60f) und nur die
+    eigenen Pfade committen.
     Erst die vorhandenen Dateien stagen, dann git add -u: so kennt git auch
     einen neuen Auftragsordner als Pfadangabe (bd:rgv)."""
     names = [f"{a.A}/stand.md", *LIMITS]
     if found := length_problems(names):
         stop(*found)
-    for line in length_warnings(names):  # nach dem Halt oben alle unter 100 %
+    for line in length_warnings([*names, *nur_warnung(a)]):
         print(line)
     for line in dict.fromkeys(fragen_warnungen(a)):
         print(line)
+    # nicht rekursiv: daten/, ziel/ und bau-*/ zählen nicht mit (60f)
     files = [f for p in ("*.md", "profil-*.toml") for f in (DATEN / a.A).glob(p)]
+    print(f"Auftragsordner {a.A}: {sum(len(f.read_text()) for f in files)} Zeichen")
     run("git", "add", "--", *files, cwd=DATEN)
     run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
     run("git", "commit", "-q", "-m", a.TEXT, "--", a.A, "auftraege.md", cwd=DATEN)

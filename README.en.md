@@ -53,7 +53,7 @@ use; they show where ki-dev still gets in the way.
 |---|---|
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
 | `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
-| `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, never stops because of lengths |
+| `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, also for the job's `abweichungen.md` and `betrieb.md`, never stops because of lengths |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
@@ -61,7 +61,7 @@ use; they show where ki-dev still gets in the way.
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
 | `offen` | own work: lists the open questions to the human from `stand.md` of all jobs, each with job and fallback choice; exits with 1 if a question lacks its fallback choice |
-| `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %), warns about questions removed from „Wartet auf den Menschen“ since the last commit, commits in the data folder |
+| `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %; only warns for `abweichungen.md` and `betrieb.md`), prints the character count of the job folder (`*.md` and `profil-*.toml` directly in it), warns about questions removed from „Wartet auf den Menschen“ since the last commit, commits in the data folder |
 | `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev; each `--quelle` (required, repeatable) ends up in `metadata.handoff.source_refs` |
 | `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
 
