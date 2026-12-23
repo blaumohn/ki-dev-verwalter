@@ -809,6 +809,69 @@ class Aufgabe(unittest.TestCase):
         out = self.ok("stand-sichern", "neu", "neuer Auftrag")
         self.assertNotIn("Frage seit dem letzten Commit", out)
         self.assertEqual(self.git(self.data, "status", "--short"), "")
+        self.assertIn("neu/stand.md",
+                      self.git(self.data, "log", "-1", "--name-only").splitlines())
+
+    def strenges_git(self):
+        """git im PATH, das bei add -u unbekannte Pfadangaben wie Git 2.54
+        mit Exit 128 ablehnt; alle anderen Aufrufe gehen ans echte git."""
+        real = shutil.which("git")
+        wrapper = self.tmp / "bin/git"
+        wrapper.write_text(f"""#!/bin/sh
+if [ "$1" = add ] && [ "$2" = -u ] && [ "$3" = -- ]; then
+  for p in "$@"; do
+    case "$p" in add|-u|--) continue ;; esac
+    "{real}" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || {{
+      echo "error: pathspec '$p' did not match any file(s) known to git" >&2
+      exit 128
+    }}
+  done
+fi
+exec "{real}" "$@"
+""")
+        wrapper.chmod(0o755)
+
+    def test_stand_sichern_neuer_auftrag_mit_strengem_git(self):
+        self.create()
+        self.strenges_git()
+        (self.data / "neu").mkdir()
+        (self.data / "neu/stand.md").write_text("# Stand neu\n")
+        self.ok("stand-sichern", "neu", "neuer Auftrag")
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+
+    def test_stand_sichern_neuer_auftrag_nur_eigene_dateien(self):
+        self.create()
+        folder = self.data / "neu"
+        folder.mkdir()
+        for name in ("stand.md", "plan.md", "profil-x.toml", "notiz.txt"):
+            (folder / name).write_text(f"{name}\n")
+        self.ok("stand-sichern", "neu", "neuer Auftrag")
+        committed = self.git(self.data, "log", "-1", "--name-only").splitlines()
+        for name in ("stand.md", "plan.md", "profil-x.toml"):
+            self.assertIn(f"neu/{name}", committed)
+        self.assertEqual(self.git(self.data, "status", "--short"),
+                         "?? neu/notiz.txt\n")
+
+    def test_stand_sichern_aendert_und_loescht_eingecheckte(self):
+        self.create()
+        (self.data / "probe/alt.md").write_text("alt\n")
+        self.git(self.data, "add", "probe/alt.md")
+        self.git(self.data, "commit", "-q", "-m", "alt dazu")
+        (self.data / "probe/alt.md").unlink()
+        self.wartet("probe", "- Neue Frage?\n  Ohne Antwort: weiter.\n")
+        self.ok("stand-sichern", "probe", "ändern und löschen")
+        self.assertEqual(self.git(self.data, "status", "--short"), "")
+        last = self.git(self.data, "show", "--name-status", "--format=", "HEAD")
+        self.assertIn("D\tprobe/alt.md", last)
+        self.assertIn("M\tprobe/stand.md", last)
+
+    def test_stand_sichern_haelt_bei_zu_langem_neuen_stand(self):
+        self.create()
+        (self.data / "neu").mkdir()
+        (self.data / "neu/stand.md").write_text("x" * 5001)
+        done = self.run_task("stand-sichern", "neu", "zu lang")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.git(self.data, "status", "--short"), "?? neu/\n")
 
     def alte_form(self):
         """stand.md in heutiger Form: Fragen ohne „Ohne Antwort:“, ohne Rang."""

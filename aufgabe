@@ -802,7 +802,9 @@ def fragen_warnungen(a):
 
 def stand_sichern(a):
     """Längen prüfen (Halt über 100 Prozent, Warnung ab 85 Prozent), vor
-    entfernten Fragen warnen (0i6) und nur die eigenen Pfade committen."""
+    entfernten Fragen warnen (0i6) und nur die eigenen Pfade committen.
+    Erst die vorhandenen Dateien stagen, dann git add -u: so kennt git auch
+    einen neuen Auftragsordner als Pfadangabe (bd:rgv)."""
     names = [f"{a.A}/stand.md", *LIMITS]
     if found := length_problems(names):
         stop(*found)
@@ -811,8 +813,8 @@ def stand_sichern(a):
     for line in dict.fromkeys(fragen_warnungen(a)):
         print(line)
     files = [f for p in ("*.md", "profil-*.toml") for f in (DATEN / a.A).glob(p)]
-    run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
     run("git", "add", "--", *files, cwd=DATEN)
+    run("git", "add", "-u", "--", a.A, "auftraege.md", cwd=DATEN)
     run("git", "commit", "-q", "-m", a.TEXT, "--", a.A, "auftraege.md", cwd=DATEN)
     print(run("git", "log", "-1", "--format=%h %s", cwd=DATEN).stdout.strip()[:120])
 
