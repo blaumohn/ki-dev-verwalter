@@ -1074,6 +1074,15 @@ class MaterializeMuster(unittest.TestCase):
         self.assertEqual(limits.get("named_files_split"), 21)
         self.assertEqual(limits.get("changes_rounds"), 2)
 
+    def test_aufrufgrenze_traegt_korrekturrunden_und_cut(self):
+        with open(SCRIPT.parent / "muster/materialize.toml", "rb") as f:
+            muster = tomllib.load(f)
+        self.assertIn("max_agent_calls", muster.get("limits", {}))
+        self.assertIn("changes_rounds", muster.get("flow_limits", {}))
+        runden = muster["flow_limits"]["changes_rounds"]
+        untergrenze = 2 + 2 * runden + 4
+        self.assertGreaterEqual(muster["limits"]["max_agent_calls"], untergrenze)
+
 
 if __name__ == "__main__":
     unittest.main()
