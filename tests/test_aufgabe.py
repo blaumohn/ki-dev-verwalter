@@ -17,9 +17,17 @@ SCRIPT = Path(__file__).resolve().parents[1] / "aufgabe"
 BD = """#!/bin/sh
 case "$*" in
   *"config show"*)
-    [ -n "$BD_OHNE_GRENZEN" ] && { echo '{}'; exit 0; }
-    echo '{"lint.max-chars.description": 1, "lint.max-chars.design": 1,'
-    echo ' "lint.max-chars.acceptance_criteria": 1, "lint.max-chars.notes": 1}' ;;
+    [ -n "$BD_KAPUTT" ] && { echo 'kein JSON'; exit 0; }
+    [ -n "$BD_OHNE_GRENZEN" ] && { echo '[]'; exit 0; }
+    printf '['
+    for f in description design acceptance_criteria notes; do
+      printf '{"key": "lint.max-chars.%s", "value": "1", "source": "config.yaml"},' "$f"
+    done
+    if [ -z "$BD_OHNE_SCHALTER" ]; then
+      printf '{"key": "validation.max-chars", "value": "%s", "source": "%s"},' \
+        "${BD_SCHALTER_WERT:-error}" "${BD_SCHALTER_QUELLE:-config.yaml}"
+    fi
+    echo '{"key": "issue_prefix", "value": "x", "source": "config.yaml"}]' ;;
   *lint*) echo '{"results": []}' ;;
   create*) pwd -P > "$HOME/bd-pwd"; printf '%s\\0' "$@" > "$HOME/bd-create"
     echo '{"id": "x-1"}' ;;
@@ -139,6 +147,48 @@ class Aufgabe(unittest.TestCase):
         err = self.halt("einrichtung-pruefen", "probe", self.repo,
                         BD_OHNE_GRENZEN="1")
         self.assertIn("erst den Menschen fragen", err)
+
+    def test_schalter_nicht_gesetzt(self):
+        out = self.create(BD_SCHALTER_WERT="none", BD_SCHALTER_QUELLE="default")
+        lines = out.splitlines()
+        head = lines.index(next(x for x in lines if "Fehlt im Ziel-Repo" in x))
+        self.assertTrue(any("validation.max-chars steht nicht auf error" in x
+                            for x in lines[head + 1:]), out)
+        err = self.halt("einrichtung-pruefen", "probe", self.repo,
+                        BD_SCHALTER_WERT="none", BD_SCHALTER_QUELLE="default")
+        self.assertIn(f"{self.repo}/.beads/config.yaml: "
+                      "validation.max-chars steht nicht auf error", err)
+        self.assertIn("erst den Menschen fragen", err)
+
+    def test_schalter_falscher_wert(self):
+        self.create()
+        err = self.halt("einrichtung-pruefen", "probe", self.repo,
+                        BD_SCHALTER_WERT="warn")
+        self.assertIn("bd config set validation.max-chars error", err)
+        self.assertNotIn("warn", err)
+
+    def test_schalter_unbekannt(self):
+        self.create()
+        err = self.halt("einrichtung-pruefen", "probe", self.repo,
+                        BD_OHNE_SCHALTER="1")
+        self.assertIn("validation.max-chars unbekannt: bd zu alt", err)
+        self.assertIn("bd aktualisieren", err)
+
+    def test_schalter_von_umgebung_ueberdeckt(self):
+        self.create()
+        err = self.halt("einrichtung-pruefen", "probe", self.repo,
+                        BD_SCHALTER_QUELLE="env: BD_VALIDATION_MAX_CHARS")
+        self.assertIn("Umgebungsvariable BD_VALIDATION_MAX_CHARS überdeckt", err)
+        self.assertNotIn("env:", err)
+        self.assertIn("Abhilfe: BD_VALIDATION_MAX_CHARS entfernen", err)
+        self.assertLess(err.index("BD_VALIDATION_MAX_CHARS entfernen"),
+                        err.index("bd config set validation.max-chars error"))
+
+    def test_config_show_kein_json(self):
+        self.create()
+        err = self.halt("einrichtung-pruefen", "probe", self.repo, BD_KAPUTT="1")
+        self.assertIn(f"{self.repo}: bd config show --json nicht lesbar", err)
+        self.assertNotIn("Traceback", err)
 
     def test_auftrag_anlegen_haelt_an(self):
         self.create()

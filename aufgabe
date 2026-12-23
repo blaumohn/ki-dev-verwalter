@@ -360,15 +360,52 @@ def citation_problems(repo):
     return found
 
 
+ENV_SOURCE = "env: "
+
+
+def bd_config(text):
+    """bd config show --json: Liste von {key, value, source} als key → Eintrag."""
+    try:
+        entries = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(entries, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("key"), str) for e in entries):
+        return None
+    return {e["key"]: e for e in entries}
+
+
+def switch_problem(entry):
+    """validation.max-chars wie die Startprüfung von ki-dev; nie den Wert nennen (wt8)."""
+    if entry is None:
+        return "validation.max-chars unbekannt: bd zu alt (bd aktualisieren)"
+    source = str(entry.get("source", ""))
+    if source.startswith(ENV_SOURCE):
+        name = source.removeprefix(ENV_SOURCE).strip()
+        return (f"validation.max-chars: Umgebungsvariable {name} überdeckt "
+                f"config.yaml; nur config.yaml zählt. Abhilfe: {name} entfernen; "
+                "steht der Schalter danach nicht auf error: "
+                "bd config set validation.max-chars error")
+    if entry.get("value") != "error" or source != "config.yaml":
+        return ("validation.max-chars steht nicht auf error "
+                "(bd config set validation.max-chars error)")
+    return None
+
+
 def setup_problems(repo, build=None):
     found = []
     done = run("bd", "--readonly", "config", "show", "--json",
                cwd=repo, check=False)
     if done.returncode:
         return [f"{repo}: bd findet keinen Speicher (.beads)"]
+    config = bd_config(done.stdout)
+    if config is None:
+        return [f"{repo}: bd config show --json nicht lesbar"]
     for field in FIELDS:
-        if f"lint.max-chars.{field}" not in done.stdout:
+        if f"lint.max-chars.{field}" not in config:
             found.append(f"{repo}/.beads/config.yaml: lint.max-chars.{field} fehlt")
+    if problem := switch_problem(config.get("validation.max-chars")):
+        found.append(f"{repo}/.beads/config.yaml: {problem}")
     where = build or repo
     if not (where / ".ki-dev/config.toml").is_file():
         found.append(f"{where}/.ki-dev/config.toml fehlt")

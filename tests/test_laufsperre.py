@@ -16,8 +16,11 @@ SCRIPT = Path(__file__).resolve().parents[1] / "aufgabe"
 BD = """#!/bin/sh
 case "$*" in
   *"config show"*)
-    echo '{"lint.max-chars.description": 1, "lint.max-chars.design": 1,'
-    echo ' "lint.max-chars.acceptance_criteria": 1, "lint.max-chars.notes": 1}' ;;
+    echo '[{"key": "lint.max-chars.description", "value": "1", "source": "config.yaml"},'
+    echo ' {"key": "lint.max-chars.design", "value": "1", "source": "config.yaml"},'
+    echo ' {"key": "lint.max-chars.acceptance_criteria", "value": "1", "source": "config.yaml"},'
+    echo ' {"key": "lint.max-chars.notes", "value": "1", "source": "config.yaml"},'
+    echo ' {"key": "validation.max-chars", "value": "error", "source": "config.yaml"}]' ;;
   *lint*) echo '{"results": []}' ;;
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
 esac
