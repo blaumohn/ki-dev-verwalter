@@ -55,6 +55,7 @@ class Laufsperre(unittest.TestCase):
             "HOME": str(self.tmp),
             "KI_DEV_VERWALTER_DATEN": str(self.data),
             "KI_DEV_REPO": str(self.tmp / "kein-ki-dev"),
+            "KI_DEV_VERWALTER_FREI": str(10**15),  # wie test_aufgabe.py
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",

@@ -79,6 +79,8 @@ class Aufgabe(unittest.TestCase):
             "HOME": str(self.tmp),
             "KI_DEV_VERWALTER_DATEN": str(self.data),
             "KI_DEV_REPO": str(self.tmp / "kein-ki-dev"),
+            # Ersatzwert für den freien Platz: unabhängig von der Testmaschine
+            "KI_DEV_VERWALTER_FREI": str(10**15),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -659,6 +661,78 @@ class Aufgabe(unittest.TestCase):
         out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1",
                       SC_JSON=LEER)
         self.assertIn("-f implement start --profile", out)
+
+    def platz_zeilen(self, err, lauf_ordner):
+        """Platzmeldung für beide Orte mit 1,9 GiB, danach fstrim als Ausweg."""
+        runs = self.tmp / ".local/state/ki-dev/runs"
+        self.assertIn(f"frei 1,9 GiB unter der Grenze 2 GiB (Laufordner {runs})",
+                      err)
+        self.assertIn("frei 1,9 GiB unter der Grenze 2 GiB "
+                      f"(Auftragsordner {self.data / 'probe'})", err)
+        self.assertIn("löscht nichts", err)
+        self.assertLess(err.index("fstrim"), err.index("aufräumen"))
+        self.assertLess(err.index("Auftragsordner"), err.index("fstrim"))
+        self.assertNotIn("Traceback", err)
+
+    def test_lauf_starten_haelt_unter_platzgrenze(self):
+        lauf = "probe-mx4-1"
+        self.lauf_mit_tabelle(lauf)
+        knapp = str(2 * 1024**3 - 1)
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                             KI_DEV_VERWALTER_FREI=knapp)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("HALT:", done.stderr)
+        self.platz_zeilen(done.stderr, lauf)
+        self.assertNotIn("start --profile", done.stdout)
+        # ohne --trocken: ki-dev start wird nicht aufgerufen
+        done = self.run_task("lauf-starten", "probe", lauf, "bd-1",
+                             KI_DEV_VERWALTER_FREI=knapp)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.platz_zeilen(done.stderr, lauf)
+        self.assertFalse((self.data / f"probe/daten/{lauf}.out").exists())
+
+    def test_lauf_starten_genau_auf_platzgrenze(self):
+        lauf = "probe-mx4-1"
+        self.lauf_mit_tabelle(lauf)
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                             KI_DEV_VERWALTER_FREI=str(2 * 1024**3))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("-f materialize start --profile", done.stdout)
+        self.assertNotIn("Grenze 2 GiB", done.stderr)
+
+    def test_bau_anlegen_haelt_unter_platzgrenze(self):
+        self.create()
+        lauf = "probe-ix4-1"
+        self.ok("profil-anlegen", "probe", lauf, "bd-1", "ki-dev-ziel-probe")
+        err = self.halt("bau-anlegen", "probe", lauf,
+                        KI_DEV_VERWALTER_FREI=str(2 * 1024**3 - 1))
+        self.platz_zeilen(err, lauf)
+        self.assertFalse((self.data / "probe/bau-ix4").exists())
+        self.assertNotIn("bau-ix4", self.git(self.repo, "worktree", "list"))
+
+    def test_platz_ungueltiger_ersatzwert(self):
+        lauf = "probe-mx4-1"
+        self.lauf_mit_tabelle(lauf)
+        for value in ("viel", "-1"):
+            err = self.halt("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                            KI_DEV_VERWALTER_FREI=value)
+            self.assertIn(f"KI_DEV_VERWALTER_FREI={value!r}: keine Zahl (Bytes)",
+                          err)
+            self.assertNotIn("Traceback", err)
+
+    def test_platz_echte_messung_ohne_laufordner(self):
+        """[real] shutil.disk_usage am nächsten vorhandenen Elternordner."""
+        lauf = "probe-mx4-1"
+        self.lauf_mit_tabelle(lauf)
+        del self.env["KI_DEV_VERWALTER_FREI"]
+        self.assertFalse((self.tmp / ".local/state").exists())
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1")
+        self.assertNotIn("Traceback", done.stdout + done.stderr)
+        if done.returncode == 0:
+            self.assertIn("-f materialize start --profile", done.stdout)
+        else:
+            self.assertIn("unter der Grenze 2 GiB", done.stderr)
+            self.assertNotIn("start --profile", done.stdout)
 
     def ohne_basispruefung(self, lauf, flow):
         build = self.lauf_mit_tabelle(lauf)

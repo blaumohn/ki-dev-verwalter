@@ -25,8 +25,9 @@ Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent,
                                      auch für abweichungen.md und betrieb.md (nur
                                      Warnung); nennt die Zeichen des Auftragsordners
-  5. bau-anlegen A LAUF
+  5. bau-anlegen A LAUF              hält unter 2 GiB freiem Platz
   6. lauf-starten A LAUF VORGANG     mit run_in_background, nie mit &;
+                                     hält unter 2 GiB freiem Platz;
                                      zeigt die Karte Lauf-Schleife
   7. lauf-status A LAUF              bei Halt oder Ende; zeigt die Karte Lauf-Schleife
   8. lauf-zeile A LAUF               Text für stand-sichern
@@ -76,6 +77,11 @@ LIMITS = {
 }
 STAND_LIMIT = 5000
 MAX_QUOTA = 70
+# Freier Platz vor bau-anlegen und lauf-starten (5y9): rund das Fünffache des
+# Abbruchs mit Errno 28 bei rund 400 MB frei (19.12.); Laufordner, Bau und
+# Runtime brauchen gemessen je höchstens rund 51 MB. KI_DEV_VERWALTER_FREI
+# ersetzt den Messwert (Bytes).
+PLATZ_GRENZE = 2 * 1024**3
 SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
 VERWALTER_MODELL = "claude-opus-5-5"  # voller Name, kein Alias (04l)
 VERWALTER_AUFWAND = "high"
@@ -101,6 +107,39 @@ def sitzung_warten():
     if math.isfinite(seconds):
         return seconds
     stop(f"KI_DEV_VERWALTER_SITZUNG_WARTEN={value!r}: keine Zahl (Sekunden)")
+
+
+def frei(path):
+    """Freier Platz in Bytes am nächsten vorhandenen Ordner von PATH (5y9)."""
+    value = os.environ.get("KI_DEV_VERWALTER_FREI")
+    if value is not None:
+        if not re.fullmatch(r"[0-9]+", value):
+            stop(f"KI_DEV_VERWALTER_FREI={value!r}: keine Zahl (Bytes)")
+        return int(value)
+    path = Path(path)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return shutil.disk_usage(path).free
+
+
+def gib(size):
+    """Bytes als GiB mit einer Nachkommastelle und Komma, abgerundet."""
+    tenths = size * 10 // 1024**3
+    return f"{tenths // 10},{tenths % 10} GiB"
+
+
+def platz_problems(lauf):
+    """Je Ort unter PLATZ_GRENZE eine Zeile, dann der Ausweg (5y9)."""
+    found = []
+    for label, place in (("Laufordner", RUNS), ("Auftragsordner", lauf.dir)):
+        free = frei(place)
+        if free < PLATZ_GRENZE:
+            found.append(f"frei {gib(free)} unter der Grenze "
+                         f"{PLATZ_GRENZE // 1024**3} GiB ({label} {place})")
+    if found:
+        found.append("Ausweg: zuerst fstrim (gibt in Läufen freigewordenen Platz "
+                     "an den Mac zurück, löscht nichts), danach erst aufräumen")
+    return found
 
 
 def sitzung_zeile(path):
@@ -747,6 +786,8 @@ def bau_anlegen(a):
     lauf = Lauf(a.A, a.LAUF)
     if lauf.build.exists():
         stop(f"{lauf.build} besteht schon")
+    if found := platz_problems(lauf):
+        stop(*found)
     run("git", "-C", lauf.repo, "worktree", "add", "-q", "-b",
         lauf.branch, lauf.build, lauf.ref)
     template = lauf.dir / "vorlage-bau/.ki-dev"
@@ -776,7 +817,7 @@ def base_problems(lauf):
 
 
 def start_problems(lauf, bead):
-    found = []
+    found = platz_problems(lauf)
     build, problem = build_status()
     if build is not None:
         found.append(f"Runtime oder Image wird gerade gebaut: {build}")

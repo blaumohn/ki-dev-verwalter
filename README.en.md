@@ -54,10 +54,10 @@ use; they show where ki-dev still gets in the way.
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
 | `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
 | `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, also for the job's `abweichungen.md` and `betrieb.md`, never stops because of lengths |
-| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife; for implement, `lauf-starten` halts if the build's HEAD is not on the target branch |
+| `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife; for implement, `lauf-starten` halts if the build's HEAD is not on the target branch; like `bau-anlegen`, it halts (any flow) below 2 GiB of free space (run folder or order folder; the message names fstrim as the first way out) |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
 | `vorgang-pruefen`, `lauf-starten` (implement only) | call `python -m ki_dev.source_citations` of the active ki-dev installation (source citations) |
-| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree`; `profil-anlegen` then shows the card ki-dev führt |
+| `profil-anlegen`, `bau-anlegen`, `bau-entfernen` | own work: profile from `muster/`, working copy via `git worktree`, `bau-anlegen` halts below 2 GiB of free space (message names fstrim); `profil-anlegen` then shows the card ki-dev führt |
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
 | `offen` | own work: lists the open questions to the human from `stand.md` of all jobs, each with job and fallback choice; exits with 1 if a question lacks its fallback choice |
