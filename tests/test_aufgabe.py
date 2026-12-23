@@ -415,6 +415,101 @@ class Aufgabe(unittest.TestCase):
         self.ok("bau-entfernen", "probe", lauf)
         self.assertFalse(build.exists())
 
+    def bau_mit_arbeit(self):
+        """Bau bau-ix1 mit zwei Commits, die main fehlen (41r)."""
+        self.create()
+        self.ok("profil-anlegen", "probe", "probe-ix1-1", "bd-1",
+                "ki-dev-ziel-probe")
+        self.ok("stand-sichern", "probe", "Vor Start")
+        self.ok("bau-anlegen", "probe", "probe-ix1-1")
+        build = self.data / "probe/bau-ix1"
+        for name in ("eins", "zwei"):
+            (build / f"{name}.txt").write_text(f"{name}\n")
+            self.git(build, "add", f"{name}.txt")
+            self.git(build, "commit", "-q", "-m", name)
+        open_ = self.git(self.repo, "cherry", "ki-dev-ziel-probe", "bau-ix1")
+        shas = [line[2:] for line in open_.splitlines()]
+        self.assertEqual(len(shas), 2)
+        return build, shas
+
+    def patch(self, path, revs):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.git(self.repo, "format-patch", "--stdout", *revs))
+        return path
+
+    def assert_bau_bleibt(self, build):
+        self.assertTrue(build.is_dir())
+        self.assertIn("bau-ix1", self.git(self.repo, "branch", "--list", "bau-ix1"))
+
+    def test_bau_entfernen_verworfen_vollstaendig(self):
+        build, shas = self.bau_mit_arbeit()
+        patch = self.patch(self.data / "probe/daten/alt.patch",
+                           ["ki-dev-ziel-probe..bau-ix1"])
+        out = self.ok("bau-entfernen", "probe", "probe-ix1-1",
+                      "--verworfen", str(patch))
+        self.assertIn(f"verworfene Arbeit in {patch}", out)
+        self.assertFalse(build.exists())
+        self.assertEqual(self.git(self.repo, "branch", "--list", "bau-ix1"), "")
+        self.assertTrue(patch.is_file())
+
+    def test_bau_entfernen_ohne_verworfen_haelt(self):
+        build, shas = self.bau_mit_arbeit()
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1")
+        self.assertIn("bau-ix1 hat Arbeit, die ki-dev-ziel-probe fehlt", err)
+        for sha in shas:
+            self.assertIn(f"+ {sha}", err)
+        self.assert_bau_bleibt(build)
+
+    def test_bau_entfernen_verworfen_unvollstaendig(self):
+        build, shas = self.bau_mit_arbeit()
+        first = next(s for s in shas
+                     if self.git(self.repo, "log", "-1", "--format=%s", s) == "eins\n")
+        second = next(s for s in shas if s != first)
+        patch = self.patch(self.data / "probe/daten/teil.patch", ["-1", first])
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1",
+                        "--verworfen", str(patch))
+        self.assertIn(f"{second} fehlt in {patch}", err)
+        self.assertNotIn(f"{first} fehlt", err)
+        self.assert_bau_bleibt(build)
+
+    def test_bau_entfernen_verworfen_ausserhalb(self):
+        build, shas = self.bau_mit_arbeit()
+        patch = self.patch(self.tmp / "draussen/alt.patch",
+                           ["ki-dev-ziel-probe..bau-ix1"])
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1",
+                        "--verworfen", str(patch))
+        self.assertIn(str(patch), err)
+        self.assertIn("nicht unter dem Auftragsordner", err)
+        self.assert_bau_bleibt(build)
+
+    def test_bau_entfernen_verworfen_unter_dem_bau(self):
+        build, shas = self.bau_mit_arbeit()
+        patch = self.patch(build / ".ki-dev/x.patch", ["ki-dev-ziel-probe..bau-ix1"])
+        self.assertEqual(self.git(build, "status", "--short"), "")
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1",
+                        "--verworfen", str(patch))
+        self.assertIn(f"{patch} liegt unter dem Bau", err)
+        self.assert_bau_bleibt(build)
+        self.assertTrue(patch.is_file())
+
+    def test_bau_entfernen_verworfen_fehlt(self):
+        build, shas = self.bau_mit_arbeit()
+        patch = self.data / "probe/daten/fehlt.patch"
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1",
+                        "--verworfen", str(patch))
+        self.assertIn(f"{patch} fehlt", err)
+        self.assert_bau_bleibt(build)
+
+    def test_bau_entfernen_verworfen_nicht_leer(self):
+        build, shas = self.bau_mit_arbeit()
+        patch = self.patch(self.data / "probe/daten/alt.patch",
+                           ["ki-dev-ziel-probe..bau-ix1"])
+        (build / "neu.txt").write_text("neu\n")
+        err = self.halt("bau-entfernen", "probe", "probe-ix1-1",
+                        "--verworfen", str(patch))
+        self.assertIn(f"{build} ist nicht leer", err)
+        self.assert_bau_bleibt(build)
+
     def test_vorgang_pruefen_ohne_tabelle(self):
         self.ki_dev()
         for content in (None, "[tool.anderes]\nx = 1\n"):
@@ -1294,6 +1389,13 @@ exec "{real}" "$@"
             row = next(l for l in lines if l.startswith("| `stand-sichern` |"))
             self.assertIn("Auftragsordner" if name == "README.md" else "job folder",
                           row, name)
+
+    def test_readme_nennt_verworfen(self):
+        for name in ("README.md", "README.en.md"):
+            lines = (SCRIPT.parent / name).read_text().splitlines()
+            row = next(l for l in lines if "`bau-entfernen`" in l)
+            self.assertIn("`--verworfen PATCHDATEI`", row, name)
+            self.assertIn("`git format-patch`", row, name)
 
     def test_readme_nennt_offen_und_form(self):
         for name in ("README.md", "README.en.md"):

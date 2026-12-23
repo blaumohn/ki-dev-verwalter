@@ -32,7 +32,10 @@ Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   7. lauf-status A LAUF              bei Halt oder Ende; zeigt die Karte Lauf-Schleife
   8. lauf-zeile A LAUF               Text für stand-sichern
   9. Ergebnis im Ziel lesen, Vorgang schließen (Urteil, kein Befehl)
- 10. bau-entfernen A LAUF
+ 10. bau-entfernen A LAUF [--verworfen PATCHDATEI]
+                                     --verworfen nur nach Wort des Menschen:
+                                     offene Arbeit muss in der Patchdatei
+                                     unter A gesichert sein
 """
 
 import argparse
@@ -908,7 +911,10 @@ def lauf_zeile(a):
 
 
 def bau_entfernen(a):
-    """Bau und Branch löschen, nur wenn alles im Zielzweig ist (036d)."""
+    """Bau und Branch löschen, nur wenn alles im Zielzweig ist (036d) oder,
+    mit --verworfen PATCHDATEI, jeder offene Commit in der Patchdatei unter
+    dem Auftragsordner gesichert ist (41r). Die Option nur nach ausdrücklichem
+    Wort des Menschen; das Skript prüft den Beleg, nicht die Erlaubnis."""
     lauf = Lauf(a.A, a.LAUF)
     prefix = lauf.name.split("-")[0]
     if held_runs(re.escape(f"{prefix}-{lauf.key}") + r"-\d+"):
@@ -919,12 +925,34 @@ def bau_entfernen(a):
                lauf.branch, check=False).returncode == 0
     open_ = [c for c in run("git", "-C", lauf.repo, "cherry", lauf.ref,
                             lauf.branch).stdout.splitlines() if c[0] == "+"]
+    patch = None
     if open_ and not same:
-        stop(f"{lauf.branch} hat Arbeit, die {lauf.ref} fehlt", *open_)
+        if not a.verworfen:
+            stop(f"{lauf.branch} hat Arbeit, die {lauf.ref} fehlt", *open_)
+        patch = verworfen_belegt(lauf, Path(a.verworfen).resolve(), open_)
     # --force: nur für ignorierte Dateien (.ki-dev, .venv); oben geprüft
     run("git", "-C", lauf.repo, "worktree", "remove", "--force", lauf.build)
     run("git", "-C", lauf.repo, "branch", "-D", lauf.branch)
-    print(f"{lauf.build} und {lauf.branch} entfernt")
+    print(f"{lauf.build} und {lauf.branch} entfernt"
+          + (f", verworfene Arbeit in {patch}" if patch else ""))
+
+
+def verworfen_belegt(lauf, patch, open_):
+    """PATCH, wenn sie unter DATEN/A, nicht unter dem Bau liegt und jeden
+    offenen Commit (git cherry „+ <sha>“) als From-Zeile von git format-patch
+    enthält; sonst Halt (41r)."""
+    if not patch.is_file():
+        stop(f"{patch} fehlt oder ist keine Datei")
+    if not patch.is_relative_to(lauf.dir.resolve()):
+        stop(f"{patch} liegt nicht unter dem Auftragsordner {lauf.dir}")
+    if patch.is_relative_to(lauf.build.resolve()):
+        stop(f"{patch} liegt unter dem Bau {lauf.build}")
+    saved = set(re.findall(r"^From ([0-9a-f]{40}) Mon Sep 17 00:00:00 2001$",
+                           patch.read_text(errors="replace"), re.MULTILINE))
+    missing = [f"{c[2:]} fehlt in {patch}" for c in open_ if c[2:] not in saved]
+    if missing:
+        stop(*missing)
+    return patch
 
 
 def fragen(text):
@@ -1042,6 +1070,10 @@ def main():
         if name == "lauf-starten":
             task.add_argument("--trocken", action="store_true",
                               help="nur prüfen und den Befehl zeigen")
+        if name == "bau-entfernen":
+            task.add_argument("--verworfen", metavar="PATCHDATEI",
+                              help="nur nach Wort des Menschen: offene Arbeit "
+                                   "verwerfen, gesichert in PATCHDATEI unter A")
         if name == "befund-melden":
             task.add_argument("--repo", metavar="REPO",
                               help="Repo der Ursache; ohne Angabe ki-dev")
