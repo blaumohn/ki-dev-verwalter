@@ -90,8 +90,9 @@ MAX_QUOTA = 70
 # ersetzt den Messwert (Bytes).
 PLATZ_GRENZE = 2 * 1024**3
 SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
-VERWALTER_MODELL = "claude-opus-5-6"  # voller Name, kein Alias (04l)
-VERWALTER_AUFWAND = "high"
+# Einzige Quelle der Modellnamen (uvy); volle Namen, kein Alias (04l)
+MODELLE = ROOT / "modelle.toml"
+MODELL_WERTE = ("opus", "fable", "aufwand")
 SITZUNG_WARTEN = 15  # Sekunden; KI_DEV_VERWALTER_SITZUNG_WARTEN (ud5)
 SITZUNG_ENDE = 256 * 1024  # nur so viel vom Ende der Rohdatei lesen
 FIELDS = ("description", "design", "acceptance_criteria", "notes")
@@ -102,6 +103,26 @@ BEREIT_STUNDEN = 12  # Altersgrenze für bereit; KI_DEV_VERWALTER_BEREIT_STUNDEN
 
 def stop(*lines):
     sys.exit("HALT: " + "\n      ".join(lines))
+
+
+def modelle():
+    """Werte aus modelle.toml neben dem Skript; sonst HALT mit Datei und Wert."""
+    try:
+        data = tomllib.loads(MODELLE.read_text())
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as error:
+        stop(f"{MODELLE}: nicht lesbar ({error})",
+             "erwartet die Werte " + ", ".join(MODELL_WERTE))
+    for name in MODELL_WERTE:
+        value = data.get(name)
+        if not isinstance(value, str) or not value.strip():
+            stop(f"{MODELLE}: Wert {name} fehlt oder ist kein nicht leerer Text")
+    return data
+
+
+_MODELLE = modelle()
+VERWALTER_MODELL = _MODELLE["opus"]
+VERWALTER_AUFWAND = _MODELLE["aufwand"]
+FABLE_MODELL = _MODELLE["fable"]
 
 
 def sitzung_warten():
@@ -227,7 +248,8 @@ def sitzung_problems():
                 f"Soll {VERWALTER_MODELL}, {VERWALTER_AUFWAND}",
                 f"Abhilfe: in der Sitzung /model auf Opus und Stärke "
                 f"{VERWALTER_AUFWAND} stellen oder den Verwalter neu starten "
-                "(./aufgabe verwalter-starten A)"]
+                "(./aufgabe verwalter-starten A); ist der Wechsel gewollt, "
+                f"den Wert opus in {MODELLE} ändern"]
     return []
 
 
@@ -841,6 +863,7 @@ def profil_anlegen(a):
     for mark, value in (
         ("<A>", str(DATEN / a.A)), ("<a>", match[1]), ("<k>", match[4]),
         ("<VORGANG>", a.VORGANG), ("<ZIEL>", a.ZIEL),
+        ("<OPUS>", VERWALTER_MODELL), ("<FABLE>", FABLE_MODELL),
     ):
         text = text.replace(mark, value)
     file.write_text(text)

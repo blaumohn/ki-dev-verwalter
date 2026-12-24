@@ -1,0 +1,5 @@
+# Einzige Quelle der Modellnamen für Skript, Muster und Tests.
+# Modellwechsel heißt, hier eine Zeile zu ändern. Volle Namen, kein Alias (04l).
+opus = "claude-opus-5-6"
+fable = "claude-fable-5-2"
+aufwand = "high"

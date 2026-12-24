@@ -52,7 +52,7 @@ use; they show where ki-dev still gets in the way.
 | Task in the script | How |
 |---|---|
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
-| `verwalter-starten` | starts `claude --model claude-opus-5-6 --effort high`, sub-agents blocked |
+| `verwalter-starten` | starts `claude --model <opus> --effort <aufwand>` with the values from `modelle.toml`, sub-agents blocked |
 | `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, also for the job's `abweichungen.md` and `betrieb.md`, never stops because of lengths |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife; for implement, `lauf-starten` halts if the build's HEAD is not on the target branch; like `bau-anlegen`, it halts (any flow) below 2 GiB of free space (run folder or order folder; the message names fstrim as the first way out) |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
@@ -131,8 +131,12 @@ sub-agents. The manager first reads rules and state
 (`./aufgabe einlesen NAME`) and changes nothing until you confirm.
 
 Every task except `verwalter-starten`, inside a Claude session, first
-checks model and effort of that session. If it is not `claude-opus-5-6` with effort
-`high`, the task ends with `HALT:`.
+checks model and effort of that session. If they differ from `opus` and
+`aufwand` in `modelle.toml`, the task ends with `HALT:`.
+
+Switching models: change the line `opus` (or `fable`, `aufwand`) in
+`modelle.toml`. The script, new profiles from `muster/` and the tests read
+the names from there; existing profiles stay as they are.
 
 ## Where issues live
 
@@ -153,6 +157,7 @@ Waiting across repos uses the dependency
 | Place | Content |
 |---|---|
 | `aufgabe` | the script; without arguments it lists all tasks |
+| `modelle.toml` | single source of the model names (`opus`, `fable`) and the effort for manager and templates |
 | `regeln.md` | rules for every manager |
 | `karten/` | rule sections from `regeln.md` that are read one at a time; one limit per card; `./aufgabe` prints each in its step |
 | `laeufe.md`, `handgriffe.md` | judgements and handling notes from use |

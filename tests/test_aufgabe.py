@@ -5,6 +5,7 @@ Aufruf: python3 -m unittest discover tests
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,11 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "aufgabe"
+# Erwartete Modellnamen aus der einzigen Quelle (uvy); abweichende erfunden
+MODELLE = tomllib.loads((SCRIPT.parent / "modelle.toml").read_text())
+OPUS, FABLE, AUFWAND = MODELLE["opus"], MODELLE["fable"], MODELLE["aufwand"]
+FREMD = "erfundenes-modell-fremd"
+ALT = "erfundenes-opus-alt"
 BD = """#!/bin/sh
 case "$*" in
   *"config show"*)
@@ -335,7 +341,8 @@ class Aufgabe(unittest.TestCase):
             shutil.rmtree(copy)
         copy.mkdir()
         root = SCRIPT.parent
-        for name in ("aufgabe", "regeln.md", "laeufe.md", "handgriffe.md"):
+        for name in ("aufgabe", "modelle.toml", "regeln.md", "laeufe.md",
+                     "handgriffe.md"):
             shutil.copy2(root / name, copy / name)
         shutil.copytree(root / "karten", copy / "karten")
         card = copy / "karten/lauf-schleife.md"
@@ -409,7 +416,8 @@ class Aufgabe(unittest.TestCase):
         copy = self.tmp / "kopie"
         copy.mkdir()
         root = SCRIPT.parent
-        for name in ("aufgabe", "regeln.md", "laeufe.md", "handgriffe.md"):
+        for name in ("aufgabe", "modelle.toml", "regeln.md", "laeufe.md",
+                     "handgriffe.md"):
             shutil.copy2(root / name, copy / name)
         shutil.copytree(root / "karten", copy / "karten")
         card = copy / "karten/lauf-schleife.md"
@@ -1112,38 +1120,159 @@ class Aufgabe(unittest.TestCase):
 
     def test_verwalter_starten_modell_und_aufwand(self):
         args, _ = self.verwalter()
-        self.paar(args, "--model", "claude-opus-5-6")
-        self.paar(args, "--effort", "high")
+        self.paar(args, "--model", OPUS)
+        self.paar(args, "--effort", AUFWAND)
         self.assertIn("--disallowedTools=Agent,Workflow,Task", args)
         self.assertTrue(args[-1].startswith("Du bist der ki-dev-Verwalter probe"),
                         args[-1])
 
     def test_verwalter_starten_modell_aus_umgebung_zaehlt_nicht(self):
-        args, _ = self.verwalter(ANTHROPIC_MODEL="claude-fable-5-2")
-        self.paar(args, "--model", "claude-opus-5-6")
-        self.assertFalse(any("claude-fable-5-2" in arg for arg in args), args)
+        args, _ = self.verwalter(ANTHROPIC_MODEL=FREMD)
+        self.paar(args, "--model", OPUS)
+        self.assertFalse(any(FREMD in arg for arg in args), args)
         self.assertEqual((self.tmp / "claude-modell-env").read_text(),
-                         "claude-fable-5-2")
+                         FREMD)
 
     def test_verwalter_starten_aufwand_aus_umgebung_zaehlt_nicht(self):
         args, effort = self.verwalter(CLAUDE_CODE_EFFORT_LEVEL="low")
-        self.assertIn(effort, ("", "high"))
-        self.paar(args, "--effort", "high")
+        self.assertIn(effort, ("", AUFWAND))
+        self.paar(args, "--effort", AUFWAND)
 
     def test_verwalter_starten_hilfe_nennt_modell_und_aufwand(self):
         for out in (self.ok("verwalter-starten", "--help"), self.ok()):
             flat = "".join(out.split())
-            self.assertIn("claude-opus-5-6", flat)
-            self.assertIn("Aufwandhigh", flat)
+            self.assertIn(OPUS, flat)
+            self.assertIn(f"Aufwand{AUFWAND}", flat)
 
-    def test_verwalter_modell_steht_einmal_im_skript(self):
-        self.assertEqual(SCRIPT.read_text().count("claude-opus-5-6"), 1)
+    def test_modellnamen_nur_in_modelle_toml(self):
+        """Kein Modellname claude-<familie>-<zahl> außerhalb von modelle.toml (uvy)."""
+        root = SCRIPT.parent
+        muster = sorted((root / "muster").glob("*.toml"))
+        karten = sorted((root / "karten").glob("*.md"))
+        self.assertTrue(muster and karten)
+        name = re.compile(r"claude-[a-z]+-[0-9]+")
+        for file in (root / "aufgabe", root / "README.md", root / "README.en.md",
+                     root / "regeln.md", root / "laeufe.md", root / "handgriffe.md",
+                     *muster, *karten):
+            self.assertEqual(name.findall(file.read_text()), [], file)
+        self.assertTrue(name.search((root / "modelle.toml").read_text()))
+
+    # Modellwechsel in einer Zeile (uvy): Kopie des Repos ohne Netz
+
+    def kopie(self):
+        """Skript, modelle.toml, Regeln, Karten und Muster in tmp/kopie."""
+        copy = self.tmp / "kopie"
+        if copy.exists():
+            shutil.rmtree(copy)
+        copy.mkdir()
+        root = SCRIPT.parent
+        for name in ("aufgabe", "modelle.toml", "regeln.md", "laeufe.md",
+                     "handgriffe.md"):
+            shutil.copy2(root / name, copy / name)
+        for name in ("karten", "muster"):
+            shutil.copytree(root / name, copy / name)
+        return copy
+
+    def in_kopie(self, copy, *argv, **env):
+        return subprocess.run([str(copy / "aufgabe"), *argv],
+                              env={**self.env, **env}, text=True,
+                              capture_output=True)
+
+    def test_modellwechsel_in_einer_zeile(self):
+        self.create()  # mit dem Original: vorlage/ liegt nicht in der Kopie
+        (self.tmp / "bin/claude").write_text(CLAUDE)
+        (self.tmp / "bin/claude").chmod(0o755)
+        copy = self.kopie()
+        neu = "erfundenes-opus-neu"
+        file = copy / "modelle.toml"
+        before = file.read_text().splitlines(keepends=True)
+        after = [f'opus = "{neu}"\n' if line.startswith("opus =") else line
+                 for line in before]
+        self.assertEqual(sum(a != b for a, b in zip(before, after)), 1)
+        file.write_text("".join(after))
+
+        done = self.in_kopie(copy, "verwalter-starten", "probe")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        args = (self.tmp / "claude-aufruf").read_text().split("\0")
+        self.paar(args, "--model", neu)
+        self.assertFalse(any(OPUS in arg for arg in args), args)
+
+        self.rohdatei(self.zeile(neu))
+        done = self.in_kopie(copy, "einlesen", "probe", **self.sitzung())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.rohdatei(self.zeile(OPUS))
+        done = self.in_kopie(copy, "einlesen", "probe", **self.sitzung())
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("HALT:", done.stderr)
+        self.assertIn(f"Modell {OPUS}", done.stderr)
+        self.assertIn(f"Soll {neu}", done.stderr)
+        self.assertIn(str(file), done.stderr)
+
+        for lauf, flow in (("probe-mx1-1", "materialize"),
+                           ("probe-ix2-1", "implement"),
+                           ("probe-rx3-1", "investigate")):
+            with self.subTest(flow=flow):
+                done = self.in_kopie(copy, "profil-anlegen", "probe", lauf,
+                                     "bd-1", "ki-dev-ziel-probe")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                profile = self.data / "probe" / f"profil-{lauf.split('-')[1]}.toml"
+                text = profile.read_text()
+                self.assertNotIn("<OPUS>", text)
+                self.assertNotIn("<FABLE>", text)
+                self.assertNotIn(OPUS, text)
+                vorlage = tomllib.loads((copy / f"muster/{flow}.toml").read_text())
+                data = tomllib.loads(text)
+                rollen = [k for k, v in vorlage.items()
+                          if isinstance(v, dict) and v.get("model") == "<OPUS>"]
+                self.assertTrue(rollen, flow)
+                for rolle in rollen:
+                    self.assertEqual(data[rolle]["model"], neu, rolle)
+                for k, v in vorlage.items():
+                    if isinstance(v, dict) and v.get("model") == "<FABLE>":
+                        self.assertEqual(data[k]["model"], FABLE, k)
+
+    def test_modelle_toml_fehlt_oder_ungueltig_haelt(self):
+        self.create()
+        (self.tmp / "bin/claude").write_text(CLAUDE)
+        (self.tmp / "bin/claude").chmod(0o755)
+        alle = ("opus", "fable", "aufwand")
+        werte = {"opus": '"erfunden-a"', "fable": '"erfunden-b"',
+                 "aufwand": '"erfunden-c"'}
+        faelle = [("fehlt", None, alle), ("kaputt", "opus = \n", alle)]
+        for name in alle:
+            for art, wert in (("ohne", None), ("leer", '"  "'), ("zahl", "1")):
+                text = "".join(f"{k} = {wert if k == name else v}\n"
+                               for k, v in werte.items()
+                               if not (k == name and wert is None))
+                faelle.append((f"{name} {art}", text, (name,)))
+        aufgaben = ([], ["--help"], ["verwalter-starten", "probe"],
+                    ["einlesen", "probe"],
+                    ["profil-anlegen", "probe", "probe-ix1-1", "bd-1", "z"])
+        for fall, text, genannt in faelle:
+            copy = self.kopie()
+            file = copy / "modelle.toml"
+            if text is None:
+                file.unlink()
+            else:
+                file.write_text(text)
+            for argv in aufgaben:
+                with self.subTest(fall=fall, argv=argv):
+                    done = self.in_kopie(copy, *argv)
+                    self.assertNotEqual(done.returncode, 0, done.stdout)
+                    self.assertTrue(done.stderr.startswith("HALT:"), done.stderr)
+                    self.assertIn(str(file), done.stderr)
+                    for name in genannt:
+                        self.assertIn(name, done.stderr)
+                    self.assertNotIn("Traceback", done.stderr)
+                    self.assertEqual(done.stdout, "")
+        self.assertFalse((self.tmp / "claude-aufruf").exists())
+        self.assertFalse((self.data / "probe/profil-ix1.toml").exists())
 
     # Sitzungsprüfung (ud5): erfundene Rohdatei, claude wird nicht gestartet
 
     SID = "0f0e0d0c-sitzung"
 
-    def zeile(self, model, effort="high", typ="assistant"):
+    def zeile(self, model, effort=AUFWAND, typ="assistant"):
         entry = {"type": typ, "requestedModel": model,
                  "message": {"model": model, "role": "assistant"}}
         if effort is not None:
@@ -1162,48 +1291,48 @@ class Aufgabe(unittest.TestCase):
 
     def test_sitzung_opus_high_laeuft(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-6"))
+        self.rohdatei(self.zeile(OPUS))
         out = self.ok("einlesen", "probe", **self.sitzung())
         self.assertIn("##### regeln.md", out)
 
     def test_sitzung_haiku_haelt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        self.rohdatei(self.zeile(FREMD))
         done = self.run_task("einlesen", "probe", **self.sitzung())
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("HALT:", done.stderr)
-        self.assertIn("claude-haiku-5-5", done.stderr)
-        self.assertIn("claude-opus-5-6", done.stderr)
+        self.assertIn(FREMD, done.stderr)
+        self.assertIn(OPUS, done.stderr)
         self.assertNotIn("#####", done.stdout + done.stderr)
 
     def test_sitzung_frueheres_opus_haelt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-5"))
+        self.rohdatei(self.zeile(ALT))
         err = self.halt("einlesen", "probe", **self.sitzung())
-        self.assertIn("Modell claude-opus-5-5", err)
-        self.assertIn("Soll claude-opus-5-6", err)
+        self.assertIn(f"Modell {ALT}", err)
+        self.assertIn(f"Soll {OPUS}", err)
 
     def test_sitzung_staerke_medium_haelt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-6", "medium"))
+        self.rohdatei(self.zeile(OPUS, "erfundene-staerke"))
         err = self.halt("einlesen", "probe", **self.sitzung())
-        self.assertIn("medium", err)
-        self.assertIn("high", err)
+        self.assertIn("erfundene-staerke", err)
+        self.assertIn(f"Soll {OPUS}, {AUFWAND}", err)
 
     def test_sitzung_wechsel_wird_erkannt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-6"), self.zeile("x", typ="user"),
-                      self.zeile("claude-haiku-5-5"))
-        self.assertIn("claude-haiku-5-5",
+        self.rohdatei(self.zeile(OPUS), self.zeile("x", typ="user"),
+                      self.zeile(FREMD))
+        self.assertIn(FREMD,
                       self.halt("einlesen", "probe", **self.sitzung()))
 
     def test_sitzung_zeilentrenner_im_text(self):
         self.create()
-        haiku = json.loads(self.zeile("claude-haiku-5-5"))
+        haiku = json.loads(self.zeile(FREMD))
         haiku["message"]["content"] = "a\u2028b\x85c"
-        self.rohdatei(self.zeile("claude-opus-5-6"),
+        self.rohdatei(self.zeile(OPUS),
                       json.dumps(haiku, ensure_ascii=False))
-        self.assertIn("claude-haiku-5-5",
+        self.assertIn(FREMD,
                       self.halt("einlesen", "probe", **self.sitzung()))
 
     def test_sitzung_ungueltige_wartezeit(self):
@@ -1214,7 +1343,7 @@ class Aufgabe(unittest.TestCase):
 
     def test_sitzung_synthetic_zaehlt_nicht(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-6"),
+        self.rohdatei(self.zeile(OPUS),
                       self.zeile("<synthetic>", effort=None))
         self.ok("einlesen", "probe", **self.sitzung())
 
@@ -1224,12 +1353,12 @@ class Aufgabe(unittest.TestCase):
         self.ok("profil-anlegen", "probe", lauf, "bd-1", "ki-dev-ziel-probe")
         self.ok("stand-sichern", "probe", "Vor Start")
         self.ok("bau-anlegen", "probe", lauf)
-        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        self.rohdatei(self.zeile(FREMD))
         done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
                              **self.sitzung())
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("HALT:", done.stderr)
-        self.assertIn("claude-haiku-5-5", done.stderr)
+        self.assertIn(FREMD, done.stderr)
         self.assertNotIn("start --profile", done.stdout + done.stderr)
 
     def test_sitzung_ohne_rohdatei_wartet_und_haelt(self):
@@ -1260,16 +1389,16 @@ class Aufgabe(unittest.TestCase):
 
     def test_sitzung_grosse_rohdatei_liest_nur_ende(self):
         self.create()
-        fill = self.zeile("claude-haiku-5-5") + " " * 997 + "\n"
-        path = self.rohdatei(self.zeile("claude-opus-5-6"),
+        fill = self.zeile(FREMD) + " " * 997 + "\n"
+        path = self.rohdatei(self.zeile(OPUS),
                              vorne=fill * 300)
         self.assertGreater(path.stat().st_size, 256 * 1024)
         self.ok("einlesen", "probe", **self.sitzung())
 
     def test_sitzung_verwalter_starten_ohne_pruefung(self):
-        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        self.rohdatei(self.zeile(FREMD))
         args, _ = self.verwalter(**self.sitzung())
-        self.paar(args, "--model", "claude-opus-5-6")
+        self.paar(args, "--model", OPUS)
 
     def test_sitzung_rohdatei_erscheint_spaeter(self):
         self.create()
@@ -1278,14 +1407,14 @@ class Aufgabe(unittest.TestCase):
             env={**self.env, **self.sitzung("10")},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         time.sleep(0.5)
-        self.rohdatei(self.zeile("claude-opus-5-6"))
+        self.rohdatei(self.zeile(OPUS))
         out, err = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 0, err)
         self.assertIn("##### regeln.md", out)
 
     def test_sitzung_falsches_modell_haelt_ohne_warten(self):
         self.create()
-        self.rohdatei(self.zeile("claude-haiku-5-5"))
+        self.rohdatei(self.zeile(FREMD))
         begin = time.monotonic()
         self.halt("einlesen", "probe", **self.sitzung("10"))
         self.assertLess(time.monotonic() - begin, 5)

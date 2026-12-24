@@ -49,7 +49,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | Aufgabe im Skript | Weg |
 |---|---|
 | `auftrag-anlegen` | eigene Arbeit: Auftragsordner, Zielzweig und Arbeitsbaum mit `git worktree` (siehe Anfangen) |
-| `verwalter-starten` | startet `claude --model claude-opus-5-6 --effort high`, Unter-Agenten gesperrt |
+| `verwalter-starten` | startet `claude --model <opus> --effort <aufwand>` mit den Werten aus `modelle.toml`, Unter-Agenten gesperrt |
 | `einlesen` | gibt Regeln, je Karte eine Zeile mit der Aufgabe, die sie zeigt, und Stand aus; davor Warnungen für Dateien ab 85 % ihrer Grenze, auch für `abweichungen.md` und `betrieb.md` des Auftrags, hält nie wegen Längen |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf; `lauf-starten` (auch mit `--trocken`) und `lauf-status` zeigen danach die Karte Lauf-Schleife; `lauf-starten` hält bei implement, wenn HEAD des Baus nicht auf dem Zielzweig liegt; wie `bau-anlegen` hält es (bei jedem Ablauf) unter 2 GiB freiem Platz (Laufordner oder Auftragsordner; die Meldung nennt fstrim als ersten Ausweg) |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
@@ -129,8 +129,12 @@ Unter-Agenten. Der Verwalter liest zuerst Regeln und Stand
 (`./aufgabe einlesen NAME`) und ändert nichts, bis du bestätigst.
 
 Jede Aufgabe außer `verwalter-starten` prüft in einer Claude-Sitzung
-zuerst Modell und Stärke dieser Sitzung. Ist es nicht `claude-opus-5-6` mit Stärke `high`,
-endet sie mit `HALT:`.
+zuerst Modell und Stärke dieser Sitzung. Weichen sie von `opus` und `aufwand`
+in `modelle.toml` ab, endet sie mit `HALT:`.
+
+Modellwechsel: in `modelle.toml` die Zeile `opus` (oder `fable`, `aufwand`)
+ändern. Skript, neue Profile aus `muster/` und Tests lesen die Namen von
+dort; bestehende Profile bleiben, wie sie sind.
 
 ## Wo Vorgänge liegen
 
@@ -151,6 +155,7 @@ Gewartet wird über die Repo-Grenze mit der Abhängigkeit
 | Ort | Inhalt |
 |---|---|
 | `aufgabe` | das Skript; ohne Argument zeigt es alle Aufgaben |
+| `modelle.toml` | einzige Quelle der Modellnamen (`opus`, `fable`) und des Aufwands für Verwalter und Muster |
 | `regeln.md` | Regeln für jeden Verwalter |
 | `karten/` | Regelabschnitte aus `regeln.md`, die einzeln gelesen werden; je Karte eine Grenze; gibt `./aufgabe` in ihrem Schritt aus |
 | `laeufe.md`, `handgriffe.md` | Urteile und Handgriffe aus dem Betrieb |
