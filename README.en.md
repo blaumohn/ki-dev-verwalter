@@ -52,7 +52,7 @@ use; they show where ki-dev still gets in the way.
 | Task in the script | How |
 |---|---|
 | `auftrag-anlegen` | own work: job folder, target branch and worktree via `git worktree` (see Getting started) |
-| `verwalter-starten` | starts `claude --model claude-opus-5-5 --effort high`, sub-agents blocked |
+| `verwalter-starten` | starts `claude --model claude-opus-5-6 --effort high`, sub-agents blocked |
 | `einlesen` | prints rules, one line per card naming the task that shows it, and state; before that, warnings for files at 85 % of their limit or more, also for the job's `abweichungen.md` and `betrieb.md`, never stops because of lengths |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | call `ki-dev -f <flow> start` and `status`; `lauf-starten` (also with `--trocken`) and `lauf-status` then show the card Lauf-Schleife; for implement, `lauf-starten` halts if the build's HEAD is not on the target branch; like `bau-anlegen`, it halts (any flow) below 2 GiB of free space (run folder or order folder; the message names fstrim as the first way out) |
 | `einrichtung-pruefen`, `vorgang-pruefen` | call `bd` |
@@ -131,7 +131,7 @@ sub-agents. The manager first reads rules and state
 (`./aufgabe einlesen NAME`) and changes nothing until you confirm.
 
 Every task except `verwalter-starten`, inside a Claude session, first
-checks model and effort of that session. If it is not `claude-opus-5-5` with effort
+checks model and effort of that session. If it is not `claude-opus-5-6` with effort
 `high`, the task ends with `HALT:`.
 
 ## Where issues live

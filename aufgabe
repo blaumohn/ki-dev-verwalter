@@ -90,7 +90,7 @@ MAX_QUOTA = 70
 # ersetzt den Messwert (Bytes).
 PLATZ_GRENZE = 2 * 1024**3
 SUBAGENT_TOOLS = "Agent,Workflow,Task"  # wie claude_cli.py in ki-dev
-VERWALTER_MODELL = "claude-opus-5-5"  # voller Name, kein Alias (04l)
+VERWALTER_MODELL = "claude-opus-5-6"  # voller Name, kein Alias (04l)
 VERWALTER_AUFWAND = "high"
 SITZUNG_WARTEN = 15  # Sekunden; KI_DEV_VERWALTER_SITZUNG_WARTEN (ud5)
 SITZUNG_ENDE = 256 * 1024  # nur so viel vom Ende der Rohdatei lesen

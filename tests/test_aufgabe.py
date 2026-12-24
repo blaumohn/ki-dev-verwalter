@@ -1112,7 +1112,7 @@ class Aufgabe(unittest.TestCase):
 
     def test_verwalter_starten_modell_und_aufwand(self):
         args, _ = self.verwalter()
-        self.paar(args, "--model", "claude-opus-5-5")
+        self.paar(args, "--model", "claude-opus-5-6")
         self.paar(args, "--effort", "high")
         self.assertIn("--disallowedTools=Agent,Workflow,Task", args)
         self.assertTrue(args[-1].startswith("Du bist der ki-dev-Verwalter probe"),
@@ -1120,7 +1120,7 @@ class Aufgabe(unittest.TestCase):
 
     def test_verwalter_starten_modell_aus_umgebung_zaehlt_nicht(self):
         args, _ = self.verwalter(ANTHROPIC_MODEL="claude-fable-5-2")
-        self.paar(args, "--model", "claude-opus-5-5")
+        self.paar(args, "--model", "claude-opus-5-6")
         self.assertFalse(any("claude-fable-5-2" in arg for arg in args), args)
         self.assertEqual((self.tmp / "claude-modell-env").read_text(),
                          "claude-fable-5-2")
@@ -1133,11 +1133,11 @@ class Aufgabe(unittest.TestCase):
     def test_verwalter_starten_hilfe_nennt_modell_und_aufwand(self):
         for out in (self.ok("verwalter-starten", "--help"), self.ok()):
             flat = "".join(out.split())
-            self.assertIn("claude-opus-5-5", flat)
+            self.assertIn("claude-opus-5-6", flat)
             self.assertIn("Aufwandhigh", flat)
 
     def test_verwalter_modell_steht_einmal_im_skript(self):
-        self.assertEqual(SCRIPT.read_text().count("claude-opus-5-5"), 1)
+        self.assertEqual(SCRIPT.read_text().count("claude-opus-5-6"), 1)
 
     # Sitzungsprüfung (ud5): erfundene Rohdatei, claude wird nicht gestartet
 
@@ -1162,7 +1162,7 @@ class Aufgabe(unittest.TestCase):
 
     def test_sitzung_opus_high_laeuft(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-5"))
+        self.rohdatei(self.zeile("claude-opus-5-6"))
         out = self.ok("einlesen", "probe", **self.sitzung())
         self.assertIn("##### regeln.md", out)
 
@@ -1173,19 +1173,26 @@ class Aufgabe(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("HALT:", done.stderr)
         self.assertIn("claude-haiku-5-5", done.stderr)
-        self.assertIn("claude-opus-5-5", done.stderr)
+        self.assertIn("claude-opus-5-6", done.stderr)
         self.assertNotIn("#####", done.stdout + done.stderr)
+
+    def test_sitzung_frueheres_opus_haelt(self):
+        self.create()
+        self.rohdatei(self.zeile("claude-opus-5-5"))
+        err = self.halt("einlesen", "probe", **self.sitzung())
+        self.assertIn("Modell claude-opus-5-5", err)
+        self.assertIn("Soll claude-opus-5-6", err)
 
     def test_sitzung_staerke_medium_haelt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-5", "medium"))
+        self.rohdatei(self.zeile("claude-opus-5-6", "medium"))
         err = self.halt("einlesen", "probe", **self.sitzung())
         self.assertIn("medium", err)
         self.assertIn("high", err)
 
     def test_sitzung_wechsel_wird_erkannt(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-5"), self.zeile("x", typ="user"),
+        self.rohdatei(self.zeile("claude-opus-5-6"), self.zeile("x", typ="user"),
                       self.zeile("claude-haiku-5-5"))
         self.assertIn("claude-haiku-5-5",
                       self.halt("einlesen", "probe", **self.sitzung()))
@@ -1194,7 +1201,7 @@ class Aufgabe(unittest.TestCase):
         self.create()
         haiku = json.loads(self.zeile("claude-haiku-5-5"))
         haiku["message"]["content"] = "a\u2028b\x85c"
-        self.rohdatei(self.zeile("claude-opus-5-5"),
+        self.rohdatei(self.zeile("claude-opus-5-6"),
                       json.dumps(haiku, ensure_ascii=False))
         self.assertIn("claude-haiku-5-5",
                       self.halt("einlesen", "probe", **self.sitzung()))
@@ -1207,7 +1214,7 @@ class Aufgabe(unittest.TestCase):
 
     def test_sitzung_synthetic_zaehlt_nicht(self):
         self.create()
-        self.rohdatei(self.zeile("claude-opus-5-5"),
+        self.rohdatei(self.zeile("claude-opus-5-6"),
                       self.zeile("<synthetic>", effort=None))
         self.ok("einlesen", "probe", **self.sitzung())
 
@@ -1254,7 +1261,7 @@ class Aufgabe(unittest.TestCase):
     def test_sitzung_grosse_rohdatei_liest_nur_ende(self):
         self.create()
         fill = self.zeile("claude-haiku-5-5") + " " * 997 + "\n"
-        path = self.rohdatei(self.zeile("claude-opus-5-5"),
+        path = self.rohdatei(self.zeile("claude-opus-5-6"),
                              vorne=fill * 300)
         self.assertGreater(path.stat().st_size, 256 * 1024)
         self.ok("einlesen", "probe", **self.sitzung())
@@ -1262,7 +1269,7 @@ class Aufgabe(unittest.TestCase):
     def test_sitzung_verwalter_starten_ohne_pruefung(self):
         self.rohdatei(self.zeile("claude-haiku-5-5"))
         args, _ = self.verwalter(**self.sitzung())
-        self.paar(args, "--model", "claude-opus-5-5")
+        self.paar(args, "--model", "claude-opus-5-6")
 
     def test_sitzung_rohdatei_erscheint_spaeter(self):
         self.create()
@@ -1271,7 +1278,7 @@ class Aufgabe(unittest.TestCase):
             env={**self.env, **self.sitzung("10")},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         time.sleep(0.5)
-        self.rohdatei(self.zeile("claude-opus-5-5"))
+        self.rohdatei(self.zeile("claude-opus-5-6"))
         out, err = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 0, err)
         self.assertIn("##### regeln.md", out)

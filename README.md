@@ -49,7 +49,7 @@ täglichen Betrieb; sie zeigen, wo ki-dev in der Verwendung noch hakt.
 | Aufgabe im Skript | Weg |
 |---|---|
 | `auftrag-anlegen` | eigene Arbeit: Auftragsordner, Zielzweig und Arbeitsbaum mit `git worktree` (siehe Anfangen) |
-| `verwalter-starten` | startet `claude --model claude-opus-5-5 --effort high`, Unter-Agenten gesperrt |
+| `verwalter-starten` | startet `claude --model claude-opus-5-6 --effort high`, Unter-Agenten gesperrt |
 | `einlesen` | gibt Regeln, je Karte eine Zeile mit der Aufgabe, die sie zeigt, und Stand aus; davor Warnungen für Dateien ab 85 % ihrer Grenze, auch für `abweichungen.md` und `betrieb.md` des Auftrags, hält nie wegen Längen |
 | `lauf-starten`, `lauf-status`, `lauf-zeile` | rufen `ki-dev -f <ablauf> start` und `status` auf; `lauf-starten` (auch mit `--trocken`) und `lauf-status` zeigen danach die Karte Lauf-Schleife; `lauf-starten` hält bei implement, wenn HEAD des Baus nicht auf dem Zielzweig liegt; wie `bau-anlegen` hält es (bei jedem Ablauf) unter 2 GiB freiem Platz (Laufordner oder Auftragsordner; die Meldung nennt fstrim als ersten Ausweg) |
 | `einrichtung-pruefen`, `vorgang-pruefen` | rufen `bd` auf |
@@ -129,7 +129,7 @@ Unter-Agenten. Der Verwalter liest zuerst Regeln und Stand
 (`./aufgabe einlesen NAME`) und ändert nichts, bis du bestätigst.
 
 Jede Aufgabe außer `verwalter-starten` prüft in einer Claude-Sitzung
-zuerst Modell und Stärke dieser Sitzung. Ist es nicht `claude-opus-5-5` mit Stärke `high`,
+zuerst Modell und Stärke dieser Sitzung. Ist es nicht `claude-opus-5-6` mit Stärke `high`,
 endet sie mit `HALT:`.
 
 ## Wo Vorgänge liegen
