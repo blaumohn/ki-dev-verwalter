@@ -13,6 +13,7 @@ befund-melden ohne --repo und transkript) ist der Nachbarordner ki-dev oder KI_D
 
 Neuer Auftrag: auftrag-anlegen NEU REPO ZIELZWEIG, dann verwalter-starten NEU.
 Offene Fragen an den Menschen aus allen Aufträgen: offen (0i6).
+Vor einer Frage an den Menschen: ./aufgabe bereit A (34g).
 
 Jede Aufgabe außer verwalter-starten prüft in einer Claude-Sitzung zuerst
 Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
@@ -51,6 +52,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -1076,6 +1078,88 @@ def offen(a):
         stop(*missing)
 
 
+def runs_document():
+    """Dokument aus ki-dev runs --days 30 (34g); Exit 0 und 1 sind gültig
+    (1: unlesbare Läufe, Ausgabe vollständig). Sonst HALT."""
+    prefix = "ki-dev runs nicht abfragbar: "
+    if not KI_DEV.exists():
+        stop(f"{prefix}ki-dev-Startdatei fehlt: {KI_DEV}")
+    try:
+        done = run(KI_DEV, "runs", "--days", "30", check=False)
+    except OSError as error:
+        stop(f"{prefix}{error}")
+    text = "\n".join(
+        part for part in (done.stdout.strip(), done.stderr.strip()) if part
+    )
+    if done.returncode not in (0, 1):
+        stop(f"{prefix}ki-dev runs endete mit {done.returncode}: {text[:300]}")
+    try:
+        document = json.loads(done.stdout)
+        if not (isinstance(document, dict)
+                and isinstance(document.get("runs", []), list)
+                and isinstance(document.get("unreadable", []), list)):
+            raise ValueError("kein Objekt mit runs und unreadable")
+    except ValueError as error:
+        stop(f"{prefix}kein gültiges JSON ({error}): {text[:300]}")
+    return document
+
+
+def bereit(a):
+    """Läufe des Auftrags A, die vor einer Frage an den Menschen fortzusetzen
+    oder abzuschließen sind, aus ki-dev runs; Exit 1, wenn es welche gibt (34g).
+    Eine Frage unter „Wartet auf den Menschen“ gilt für einen Lauf, wenn sie
+    seine ID enthält."""
+    document = runs_document()
+    pattern = re.escape(a.A) + r"-([mir][a-z0-9]+)-(\d+)"
+    latest = {}  # Schlüssel -> (Nummer, Eintrag, unlesbar)
+    for field in ("runs", "unreadable"):
+        for entry in document.get(field, []):
+            run_id = entry.get("run_id") if isinstance(entry, dict) else None
+            match = re.fullmatch(pattern, run_id) if isinstance(run_id, str) else None
+            if not match:
+                continue
+            number = int(match[2])
+            if match[1] not in latest or number > latest[match[1]][0]:
+                latest[match[1]] = (number, entry, field == "unreadable")
+    held = set(held_runs(pattern))
+    points = [" ".join(point)
+              for point in fragen((DATEN / a.A / "stand.md").read_text())]
+    lines, ready = [], False
+    for key, (_, entry, unreadable) in latest.items():
+        run_id = entry["run_id"]
+        if run_id in held:
+            continue
+        if unreadable:
+            lines.append((run_id, f"{run_id}: unlesbar: {entry.get('message', '')}"))
+            continue
+        activity = entry.get("activity")
+        if activity == "halted":
+            word = r"(?<!\w)" + re.escape(run_id) + r"(?!\w)"
+            if any(re.search(word, point) for point in points):
+                lines.append((run_id, f"{run_id}: wartet auf den Menschen"))
+            else:
+                reason = str(entry.get("reason") or "")[:120]
+                lines.append((run_id, f"{run_id}: hält ({entry.get('status')}), "
+                                      f"bereit: {reason}"))
+                ready = True
+        elif activity == "finished":
+            build = DATEN / a.A / f"bau-{key}"
+            try:
+                last = datetime.fromisoformat(entry["last"]).timestamp()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if build.is_dir() and build.stat().st_mtime <= last:
+                lines.append((run_id, f"{run_id}: fertig, Bau bau-{key} besteht: "
+                                      "Ergebnis lesen, bau-entfernen"))
+                ready = True
+    for _, line in sorted(lines):
+        print(line)
+    if not ready:
+        print("nichts bereit")
+        return
+    sys.exit(1)
+
+
 def fragen_warnungen(a):
     """Fragen, die seit dem letzten Commit aus stand.md verschwunden sind;
     nur Warnungen, nie ein Halt (0i6)."""
@@ -1125,6 +1209,7 @@ TASKS = {
     "kontingent": (kontingent, []),
     "laeufe": (laeufe, []),
     "offen": (offen, []),
+    "bereit": (bereit, ["A"]),
     "profil-anlegen": (profil_anlegen, ["A", "LAUF", "VORGANG", "ZIEL"]),
     "bau-anlegen": (bau_anlegen, ["A", "LAUF"]),
     "lauf-starten": (lauf_starten, ["A", "LAUF", "VORGANG"]),

@@ -62,6 +62,7 @@ use; they show where ki-dev still gets in the way.
 | `kontingent` | reads the latest quota reading from the ki-dev run data (`$XDG_STATE_HOME/ki-dev/runs/*/*/quota/*.json`, fallback `~/.local/state/ki-dev/runs/*/*/quota/*.json`) |
 | `laeufe` | reads the run locks (`runs/*/.<run>.lock`, held by a live process) and calls `ki-dev build-status` for the build lock |
 | `offen` | own work: lists the open questions to the human from `stand.md` of all jobs, each with job and fallback choice; exits with 1 if a question lacks its fallback choice |
+| `bereit` | own work, before a question to the human: `bereit A` lists from `ki-dev runs` the job's runs that are halted and not waiting for the human, and finished runs whose build `A/bau-<k>` still exists (read the result, `bau-entfernen`); a question under “Wartet auf den Menschen” applies to a run if it contains its ID; exits with 1 if there are ready runs; halts if `ki-dev runs` cannot be queried |
 | `stand-sichern` | own work: checks lengths (warns from 85 % of the limit, stops above 100 %; only warns for `abweichungen.md` and `betrieb.md`), prints the character count of the job folder (`*.md` and `profil-*.toml` directly in it), warns about questions removed from „Wartet auf den Menschen“ since the last commit, commits in the data folder |
 | `befund-melden` | calls `bd create` with label `verwalter-befund` in the bd of `--repo` or ki-dev; each `--quelle` (required, repeatable) ends up in `metadata.handoff.source_refs` |
 | `transkript` | calls `ki-dev session transcript`, stored in `<job>/daten/sitzungen` |
