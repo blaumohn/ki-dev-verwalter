@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -38,8 +39,15 @@ case "$*" in
   *) echo "bd-Attrappe: $*" >&2; exit 1 ;;
 esac
 """
-# python neben der aufgelösten ki-dev-Startdatei: Spur, SC_JSON, SC_EXIT
+# python neben der aufgelösten ki-dev-Startdatei: Spur, SC_JSON, SC_EXIT.
+# Mit -I -c läuft der Code im echten Python gegen die site-packages der
+# Attrappe (ohne -I, sonst gilt PYTHONPATH nicht); Spur in kf-aufruf (ik8).
 PYTHON = """#!/bin/sh
+if [ "$1" = -I ] && [ "$2" = -c ]; then
+  shift
+  printf '%s\\0' "$@" > "$HOME/kf-aufruf"
+  PYTHONPATH="$(dirname "$0")/../lib/python3.12/site-packages" exec "@PY@" "$@"
+fi
 { pwd -P; echo "$*"; } > "$HOME/sc-aufruf"
 [ -n "$SC_JSON" ] || echo "Traceback (most recent call last): Absturz" >&2
 printf '%s\\n' "$SC_JSON"
@@ -57,6 +65,28 @@ printf '%s' "$CLAUDE_CODE_EFFORT_LEVEL" > "$HOME/claude-aufwand"
 printf '%s' "$ANTHROPIC_MODEL" > "$HOME/claude-modell-env"
 exit 0
 """
+# Ersatz für ki_dev.review_decision: merkt sich den Text, gibt KF_JSON zurück
+# oder wirft mit KF_FEHLER ReviewContractError wie ki-dev bei Lücken
+REVIEW_DECISION = """import json, os
+
+
+class ReviewContractError(ValueError):
+    pass
+
+
+def criteria_form_problems(text, markers):
+    with open(os.path.join(os.environ["HOME"], "kf-text"), "w",
+              encoding="utf-8") as f:
+        f.write(text)
+    if os.environ.get("KF_FEHLER"):
+        raise ReviewContractError(os.environ["KF_FEHLER"])
+    return tuple(json.loads(os.environ.get("KF_JSON", "[]")))
+"""
+MARKEN = 'name = "implement"\ncriteria_markers = ["error"]\n'
+LUECKE_ERROR = ('acceptance_criteria: kein Kriterium mit [error]; ohne solchen '
+                'Fall ausdrücklich: "[error] entfällt: Grund"')
+LUECKE_NUMMER = ('acceptance_criteria: nicht nummeriert; je Kriterium eine '
+                 'Zeile "1. ...", auch bei nur einem')
 TABLE = "[tool.ki-dev.source_citations]\nfiles = []\n"
 LEER = '{"findings": [], "inventory": {"invalid": []}, "beads_read": true}'
 TIERS = 'model_tiers = ["klein", "mittel", "groß"]\n'
@@ -91,17 +121,21 @@ class Aufgabe(unittest.TestCase):
         self.git(self.repo, "add", ".")
         self.git(self.repo, "commit", "-q", "-m", "Anfang")
 
-    def ki_dev(self, materialize=None):
+    def ki_dev(self, materialize=None, implement=None):
         """~/.local/bin/ki-dev als Symlink auf venv/bin/ki-dev, python daneben;
-        mit MATERIALIZE (Text) auch site-packages/ki_dev/flow/materialize.toml."""
+        mit MATERIALIZE (Text) auch site-packages/ki_dev/flow/materialize.toml,
+        mit IMPLEMENT ebenso implement.toml und ki_dev/review_decision.py."""
         venv = self.tmp / "ki-dev-inst/current/venv/bin"
         venv.mkdir(parents=True)
-        if materialize is not None:
-            flow = venv.parent / "lib/python3.12/site-packages/ki_dev/flow"
-            flow.mkdir(parents=True)
-            (flow / "materialize.toml").write_text(materialize)
+        package = venv.parent / "lib/python3.12/site-packages/ki_dev"
+        (package / "flow").mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "review_decision.py").write_text(REVIEW_DECISION)
+        for name, text in (("materialize", materialize), ("implement", implement)):
+            if text is not None:
+                (package / f"flow/{name}.toml").write_text(text)
         (venv / "ki-dev").write_text(KI_DEV)
-        (venv / "python").write_text(PYTHON)
+        (venv / "python").write_text(PYTHON.replace("@PY@", sys.executable))
         for name in ("ki-dev", "python"):
             (venv / name).chmod(0o755)
         (self.tmp / ".local/bin").mkdir(parents=True)
@@ -688,9 +722,144 @@ class Aufgabe(unittest.TestCase):
                       "groß (Ablauf materialize)", err)
         self.assertIsNone(self.aufruf())
 
-    def lauf_mit_tabelle(self, lauf):
+    def kriterien(self, text):
+        return json.dumps([{"id": "bd-1", "metadata": {},
+                            "acceptance_criteria": text}], ensure_ascii=False)
+
+    def kf_aufruf(self):
+        file = self.tmp / "kf-aufruf"
+        return file.read_text().split("\0")[:-1] if file.exists() else None
+
+    def halt_zeilen(self, err):
+        return [line.removeprefix("HALT:").strip() for line in err.splitlines()]
+
+    def test_vorgang_pruefen_kriterien_ohne_error(self):
+        self.ki_dev(implement=MARKEN)
+        text = "1. Erstes\n2. Zweites"
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", "implement",
+                        BD_SHOW=self.kriterien(text),
+                        KF_JSON=json.dumps([LUECKE_ERROR]))
+        self.assertIn(LUECKE_ERROR + " (Ablauf implement)", self.halt_zeilen(err))
+        self.assertNotIn("Kriterienform ungeprüft", err)
+        args = self.kf_aufruf()
+        self.assertEqual(args[0], "-c")
+        self.assertIn("from ki_dev.review_decision import ReviewContractError, "
+                      "criteria_form_problems", args[1])
+        self.assertEqual(args[2:], ["error"])
+        self.assertEqual((self.tmp / "kf-text").read_text(), text)
+
+    def test_vorgang_pruefen_kriterien_mit_error(self):
+        self.ki_dev(implement=MARKEN)
+        for text in ("1. Erstes\n2. [error] entfällt: Grund",
+                     "1. Erstes\n2. [error] Fehlerfall gemeldet"):
+            with self.subTest(text=text):
+                done = self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                     "implement", BD_SHOW=self.kriterien(text),
+                                     KF_JSON="[]")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn("acceptance_criteria", done.stderr + done.stdout)
+                self.assertNotIn("Kriterienform", done.stderr)
+                self.assertEqual((self.tmp / "kf-text").read_text(), text)
+
+    def test_vorgang_pruefen_kriterien_nicht_nummeriert(self):
+        self.ki_dev(implement=MARKEN)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", "implement",
+                        BD_SHOW=self.kriterien("[error] ohne Nummer"),
+                        KF_JSON=json.dumps([LUECKE_NUMMER]))
+        self.assertIn(LUECKE_NUMMER + " (Ablauf implement)", self.halt_zeilen(err))
+
+    def test_vorgang_pruefen_kriterien_nummerierung_luecke(self):
+        """ReviewContractError der Runtime ist eine Lücke wie in ki-dev."""
+        self.ki_dev(implement=MARKEN)
+        luecke = ("acceptance_criteria: Nummerierung muss fortlaufend bei 1 "
+                  "beginnen")
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", "implement",
+                        BD_SHOW=self.kriterien("1. a\n3. [error] b"),
+                        KF_FEHLER=luecke)
+        self.assertIn(luecke + " (Ablauf implement)", self.halt_zeilen(err))
+        self.assertNotIn("Kriterienform ungeprüft", err)
+
+    def test_vorgang_pruefen_ohne_ablauf_keine_kriterienpruefung(self):
+        self.ki_dev(implement=MARKEN)
+        done = self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                             BD_SHOW=self.kriterien("ohne Nummer"),
+                             KF_JSON=json.dumps([LUECKE_NUMMER]))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIsNone(self.kf_aufruf())
+        self.assertNotIn("Kriterienform", done.stderr)
+
+    def test_vorgang_pruefen_ablauf_ohne_marken(self):
+        for implement in (None, 'name = "implement"\ncriteria_markers = []\n'):
+            with self.subTest(implement=implement):
+                shutil.rmtree(self.tmp / "ki-dev-inst", ignore_errors=True)
+                shutil.rmtree(self.tmp / ".local", ignore_errors=True)
+                self.ki_dev(materialize=TIERS, implement=implement)
+                flow = "materialize" if implement is None else "implement"
+                done = self.run_task("vorgang-pruefen", self.repo, "bd-1", flow,
+                                     BD_SHOW=self.kriterien("ohne Nummer"),
+                                     KF_JSON=json.dumps([LUECKE_NUMMER]))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIsNone(self.kf_aufruf())
+                self.assertNotIn("Kriterienform", done.stderr)
+
+    def test_vorgang_pruefen_kriterien_runtime_nicht_aufrufbar(self):
+        """[error] Interpreter, Funktion oder Startdatei fehlt: nur ein Hinweis."""
+        def nur_hinweis(done, *parts):
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("HALT", done.stderr)
+            lines = [line for line in done.stderr.splitlines()
+                     if "Kriterienform" in line]
+            self.assertEqual(len(lines), 1, done.stderr)
+            self.assertTrue(lines[0].startswith(
+                "Hinweis: Kriterienform ungeprüft: "), lines[0])
+            for part in parts:
+                self.assertIn(part, lines[0])
+
+        show = self.kriterien("1. ohne Marke")
+        luecke = json.dumps([LUECKE_ERROR])
+        nur_hinweis(self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                  "implement", BD_SHOW=show, KF_JSON=luecke),
+                    str(self.tmp / ".local/bin/ki-dev"))
+        python = self.ki_dev(implement=MARKEN)
+        nur_hinweis(self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                  "implement", BD_SHOW=show, KF_JSON="kein json"),
+                    "Exit 1")
+        (python.parent.parent / "lib/python3.12/site-packages/ki_dev/"
+         "review_decision.py").write_text("")
+        nur_hinweis(self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                  "implement", BD_SHOW=show, KF_JSON=luecke),
+                    "criteria_form_problems")
+        python.unlink()
+        nur_hinweis(self.run_task("vorgang-pruefen", self.repo, "bd-1",
+                                  "implement", BD_SHOW=show, KF_JSON=luecke),
+                    f"ki-dev-Interpreter fehlt: {python}")
+
+    def test_vorgang_pruefen_unbekannter_ablauf(self):
+        """[error] Ein unbekannter ABLAUF hält mit den erlaubten Werten."""
+        self.ki_dev(implement=MARKEN)
+        err = self.halt("vorgang-pruefen", self.repo, "bd-1", "bauen")
+        self.assertIn("ABLAUF bauen: erlaubt materialize, implement, investigate",
+                      err)
+        self.assertIsNone(self.kf_aufruf())
+
+    def test_lauf_starten_implement_kriterien(self):
+        lauf = "probe-ix5-1"
+        self.lauf_mit_tabelle(lauf, implement=MARKEN)
+        show = self.kriterien("1. Erstes")
+        done = self.run_task("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                             SC_JSON=LEER, BD_SHOW=show,
+                             KF_JSON=json.dumps([LUECKE_ERROR]))
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(LUECKE_ERROR + " (Ablauf implement)",
+                      self.halt_zeilen(done.stderr))
+        self.assertNotIn("start --profile", done.stdout)
+        out = self.ok("lauf-starten", "--trocken", "probe", lauf, "bd-1",
+                      SC_JSON=LEER, BD_SHOW=show, KF_JSON="[]")
+        self.assertIn("-f implement start --profile", out)
+
+    def lauf_mit_tabelle(self, lauf, implement=None):
         """Auftrag, Tabelle auf dem Zielzweig, Profil, Bau für LAUF."""
-        self.ki_dev()
+        self.ki_dev(implement=implement)
         self.create()
         ziel = self.data / "probe/ziel"
         (ziel / "pyproject.toml").write_text(TABLE)

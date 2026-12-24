@@ -19,7 +19,9 @@ Modell und Stärke der Sitzung an ihrer Rohdatei und hält bei Abweichung (ud5).
 
 Reihenfolge eines Laufs (jede Aufgabe hält an, wenn etwas fehlt):
   1. einrichtung-pruefen A REPO      einmal je Auftrag
-  2. vorgang-pruefen REPO VORGANG    Feldlängen, Quellenverweise und Modellstufe
+  2. vorgang-pruefen REPO VORGANG [ABLAUF]
+                                     Feldlängen, Quellenverweise und Modellstufe;
+                                     mit ABLAUF auch die Form der Kriterien
   3. profil-anlegen A LAUF VORGANG ZIELZWEIG, danach [[tests]] und Grenzen ansehen;
                                      zeigt die Karte ki-dev führt
   4. stand-sichern A TEXT            stand.md vorher ersetzen; warnt ab 85 Prozent,
@@ -217,9 +219,10 @@ def ki_dev_repo():
     return KI_DEV_REPO
 
 
-def run(*argv, cwd=None, check=True):
+def run(*argv, cwd=None, check=True, input=None):
     done = subprocess.run(
         [str(a) for a in argv], cwd=cwd, text=True, capture_output=True,
+        input=input,
     )
     if check and done.returncode:
         stop(" ".join(map(str, argv)), (done.stderr or done.stdout).strip())
@@ -382,36 +385,43 @@ def find_key(data, key):
     return None
 
 
-def model_tiers():
-    """model_tiers aus materialize.toml der aktiven ki-dev-Installation (jxv).
+def flow_toml(flow):
+    """<flow>.toml der aktiven ki-dev-Installation (jxv, ik8).
 
-    Liest nur die Datei, ruft den Interpreter nicht auf. Gibt (Werte, None)
-    oder (None, Grund) zurück.
+    Liest nur die Datei, ruft den Interpreter nicht auf. Gibt
+    (TOML-Baum, Datei, None) oder (None, None, Grund) zurück.
     """
     if not KI_DEV.exists():
-        return None, f"ki-dev-Startdatei fehlt: {KI_DEV}"
+        return None, None, f"ki-dev-Startdatei fehlt: {KI_DEV}"
     venv = ki_dev_python().parent.parent
-    pattern = "lib/python*/site-packages/ki_dev/flow/materialize.toml"
+    pattern = f"lib/python*/site-packages/ki_dev/flow/{flow}.toml"
     files = sorted(venv.glob(pattern))
     if len(files) != 1:
-        return None, f"{len(files)} Treffer für {venv / pattern}"
+        return None, None, f"{len(files)} Treffer für {venv / pattern}"
     try:
         data = tomllib.loads(files[0].read_text())
     except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as error:
-        return None, f"{files[0]}: kein gültiges TOML ({error})"
+        return None, None, f"{files[0]}: kein gültiges TOML ({error})"
+    return data, files[0], None
+
+
+def model_tiers():
+    """model_tiers aus materialize.toml der aktiven ki-dev-Installation (jxv).
+
+    Gibt (Werte, None) oder (None, Grund) zurück.
+    """
+    data, file, reason = flow_toml("materialize")
+    if data is None:
+        return None, reason
     tiers = find_key(data, "model_tiers")
     if (not isinstance(tiers, list) or not tiers
             or not all(isinstance(t, str) for t in tiers)):
-        return None, f"{files[0]}: model_tiers fehlt oder ist ungültig"
+        return None, f"{file}: model_tiers fehlt oder ist ungültig"
     return tiers, None
 
 
-def tier_problems(repo, bead):
-    """metadata.handoff.model_tier des Vorgangs gegen den Ablauf materialize (jxv).
-
-    Fehlt das Feld, keine Meldung. Ist der Ablauf nicht lesbar, nur ein
-    Hinweis auf stderr: die Prüfung gilt dann als nicht ausgeführt.
-    """
+def bead_item(repo, bead):
+    """Erster Vorgang aus bd --readonly show --json; sonst HALT."""
     done = run("bd", "--readonly", "show", bead, "--json", cwd=repo)
     try:
         items = json.loads(done.stdout)
@@ -420,7 +430,16 @@ def tier_problems(repo, bead):
     if not isinstance(items, list) or not items or not isinstance(items[0], dict):
         stop(f"bd show {bead} --json in {repo}: keine Liste von Vorgängen",
              done.stdout.strip()[:200] or "keine Ausgabe")
-    metadata = items[0].get("metadata")
+    return items[0]
+
+
+def tier_problems(repo, bead):
+    """metadata.handoff.model_tier des Vorgangs gegen den Ablauf materialize (jxv).
+
+    Fehlt das Feld, keine Meldung. Ist der Ablauf nicht lesbar, nur ein
+    Hinweis auf stderr: die Prüfung gilt dann als nicht ausgeführt.
+    """
+    metadata = bead_item(repo, bead).get("metadata")
     handoff = metadata.get("handoff") if isinstance(metadata, dict) else None
     if not isinstance(handoff, dict) or "model_tier" not in handoff:
         return []
@@ -435,6 +454,61 @@ def tier_problems(repo, bead):
     shown = tier if isinstance(tier, str) else json.dumps(tier, ensure_ascii=False)
     return [f"metadata.handoff.model_tier {shown}: erlaubt "
             f"{', '.join(tiers)} (Ablauf materialize)"]
+
+
+# Ruft die Prüfregel der aktiven Runtime auf, statt sie nachzubauen (ik8):
+# Kriterientext auf stdin, Marken als Argumente, JSON-Liste auf stdout;
+# ReviewContractError ist wie in ki_dev.ops.context.bead_input eine Lücke.
+CRITERIA_CHECK = (
+    "import json, sys\n"
+    "from ki_dev.review_decision import ReviewContractError, "
+    "criteria_form_problems\n"
+    "try:\n"
+    "    found = list(criteria_form_problems(sys.stdin.read(), sys.argv[1:]))\n"
+    "except ReviewContractError as exc:  # wie criteria_form in ki-dev\n"
+    "    found = [str(exc)]\n"
+    "print(json.dumps(found))\n"
+)
+
+
+def criteria_problems(repo, bead, flow):
+    """Form von acceptance_criteria wie ki-dev vor dem Start (ik8).
+
+    Marken aus criteria_markers in <flow>.toml der aktiven Runtime; ohne
+    Marken keine Prüfung. Die Regel ist criteria_form_problems derselben
+    Runtime. Ist sie nicht aufrufbar, nur ein Hinweis auf stderr.
+    """
+    def unchecked(reason):
+        print(f"Hinweis: Kriterienform ungeprüft: {reason}", file=sys.stderr)
+        return []
+
+    data, file, reason = flow_toml(flow)
+    if data is None:
+        return unchecked(f"Ablauf {flow} nicht gefunden ({reason})")
+    markers = find_key(data, "criteria_markers")
+    if not markers:
+        return []
+    if not isinstance(markers, list) or not all(isinstance(m, str) for m in markers):
+        return unchecked(f"{file}: criteria_markers ungültig")
+    text = bead_item(repo, bead).get("acceptance_criteria")
+    python = ki_dev_python()
+    if not python.is_file():
+        return unchecked(f"ki-dev-Interpreter fehlt: {python}")
+    try:
+        done = run(python, "-I", "-c", CRITERIA_CHECK, *markers,
+                   input=text if isinstance(text, str) else "", check=False)
+    except OSError as error:
+        return unchecked(str(error))
+    try:
+        result = json.loads(done.stdout)
+    except ValueError:
+        result = None
+    if (done.returncode or not isinstance(result, list)
+            or not all(isinstance(p, str) for p in result)):
+        tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-3:])
+        return unchecked(f"criteria_form_problems (Exit {done.returncode}): "
+                         f"{tail or 'keine Ausgabe'}")
+    return [f"{problem} (Ablauf {flow})" for problem in result]
 
 
 def citation_problems(repo):
@@ -688,10 +762,14 @@ def einrichtung_pruefen(a):
 
 def vorgang_pruefen(a):
     """Vorgang: kein Feld über der Grenze, Quellenverweise gültig, Modellstufe
-    erlaubt (xwn7, iuua, dtd, jxv)."""
+    erlaubt; mit ABLAUF auch die Form der Kriterien (xwn7, iuua, dtd, jxv, ik8)."""
+    if a.ABLAUF is not None and a.ABLAUF not in FLOWS.values():
+        stop(f"ABLAUF {a.ABLAUF}: erlaubt {', '.join(FLOWS.values())}")
     found = too_long(a.REPO, a.VORGANG)
     found += citation_problems(Path(a.REPO).resolve())
     found += tier_problems(a.REPO, a.VORGANG)
+    if a.ABLAUF is not None:
+        found += criteria_problems(a.REPO, a.VORGANG, a.ABLAUF)
     if found:
         stop(*found)
     print("kein Feld zu lang, Quellenverweise geprüft oder ohne Tabelle")
@@ -843,6 +921,7 @@ def start_problems(lauf, bead):
         if lauf.flow == "implement":  # nur dessen Vorlauf prüft die Verweise
             found += citation_problems(lauf.build)
             found += base_problems(lauf)
+    found += criteria_problems(lauf.repo, bead, lauf.flow)
     long = too_long(lauf.repo, bead)
     if lauf.flow == "materialize":
         for line in long:
@@ -1067,6 +1146,10 @@ def main():
         task = sub.add_parser(name, help=func.__doc__, description=func.__doc__)
         for arg in args:
             task.add_argument(arg)
+        if name == "vorgang-pruefen":
+            task.add_argument("ABLAUF", nargs="?",
+                              help="mit Ablauf auch die Form der Kriterien: "
+                                   + ", ".join(FLOWS.values()))
         if name == "lauf-starten":
             task.add_argument("--trocken", action="store_true",
                               help="nur prüfen und den Befehl zeigen")
