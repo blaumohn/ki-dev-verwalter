@@ -97,6 +97,7 @@ SITZUNG_ENDE = 256 * 1024  # nur so viel vom Ende der Rohdatei lesen
 FIELDS = ("description", "design", "acceptance_criteria", "notes")
 WARTET = "Wartet auf den Menschen"  # Abschnitt der Fragen in stand.md (0i6)
 ERSATZ = "Ohne Antwort:"  # Marker der Ersatzwahl einer Frage (0i6)
+BEREIT_STUNDEN = 12  # Altersgrenze für bereit; KI_DEV_VERWALTER_BEREIT_STUNDEN (j2p)
 
 
 def stop(*lines):
@@ -127,6 +128,26 @@ def frei(path):
     while not path.exists() and path != path.parent:
         path = path.parent
     return shutil.disk_usage(path).free
+
+
+def bereit_stunden():
+    """Altersgrenze von bereit in Stunden (j2p); positive ganze Zahl."""
+    value = os.environ.get("KI_DEV_VERWALTER_BEREIT_STUNDEN")
+    if value is None:
+        return BEREIT_STUNDEN
+    if not re.fullmatch(r"[0-9]+", value) or int(value) == 0:
+        stop(f"KI_DEV_VERWALTER_BEREIT_STUNDEN={value!r}: "
+             "keine positive ganze Zahl (Stunden)")
+    return int(value)
+
+
+def last_stamp(entry):
+    """Zeitpunkt last eines Eintrags aus ki-dev runs als Unix-Zeit, None, wenn
+    er fehlt oder nicht lesbar ist."""
+    try:
+        return datetime.fromisoformat(entry["last"]).timestamp()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def gib(size):
@@ -1108,7 +1129,9 @@ def bereit(a):
     """Läufe des Auftrags A, die vor einer Frage an den Menschen fortzusetzen
     oder abzuschließen sind, aus ki-dev runs; Exit 1, wenn es welche gibt (34g).
     Eine Frage unter „Wartet auf den Menschen“ gilt für einen Lauf, wenn sie
-    seine ID enthält."""
+    seine ID enthält. Läufe, deren last älter als die Grenze ist, erscheinen
+    nur in einer Zählzeile ohne Exit 1 (j2p)."""
+    hours = bereit_stunden()
     document = runs_document()
     pattern = re.escape(a.A) + r"-([mir][a-z0-9]+)-(\d+)"
     latest = {}  # Schlüssel -> (Nummer, Eintrag, unlesbar)
@@ -1124,40 +1147,45 @@ def bereit(a):
     held = set(held_runs(pattern))
     points = [" ".join(point)
               for point in fragen((DATEN / a.A / "stand.md").read_text())]
-    lines, ready = [], False
+    lines, ready, hidden = [], False, 0
+    limit = time.time() - hours * 3600
     for key, (_, entry, unreadable) in latest.items():
         run_id = entry["run_id"]
         if run_id in held:
             continue
+        last = last_stamp(entry)
+        line, counts = None, False
         if unreadable:
-            lines.append((run_id, f"{run_id}: unlesbar: {entry.get('message', '')}"))
-            continue
-        activity = entry.get("activity")
-        if activity == "halted":
+            line = f"{run_id}: unlesbar: {entry.get('message', '')}"
+        elif entry.get("activity") == "halted":
             word = r"(?<!\w)" + re.escape(run_id) + r"(?!\w)"
             if any(re.search(word, point) for point in points):
-                lines.append((run_id, f"{run_id}: wartet auf den Menschen"))
+                line = f"{run_id}: wartet auf den Menschen"
             else:
                 reason = str(entry.get("reason") or "")[:120]
-                lines.append((run_id, f"{run_id}: hält ({entry.get('status')}), "
-                                      f"bereit: {reason}"))
-                ready = True
-        elif activity == "finished":
+                line = f"{run_id}: hält ({entry.get('status')}), bereit: {reason}"
+                counts = True
+        elif entry.get("activity") == "finished" and last is not None:
             build = DATEN / a.A / f"bau-{key}"
-            try:
-                last = datetime.fromisoformat(entry["last"]).timestamp()
-            except (KeyError, TypeError, ValueError):
-                continue
             if build.is_dir() and build.stat().st_mtime <= last:
-                lines.append((run_id, f"{run_id}: fertig, Bau bau-{key} besteht: "
-                                      "Ergebnis lesen, bau-entfernen"))
-                ready = True
+                line = (f"{run_id}: fertig, Bau bau-{key} besteht: "
+                        "Ergebnis lesen, bau-entfernen")
+                counts = True
+        if line is None:
+            continue
+        if last is not None and last < limit:
+            hidden += 1  # alt und geparkt; fehlt last, gilt der Lauf als jung
+            continue
+        lines.append((run_id, line))
+        ready = ready or counts
     for _, line in sorted(lines):
         print(line)
     if not ready:
         print("nichts bereit")
-        return
-    sys.exit(1)
+    if hidden:
+        print(f"{hidden} ältere Läufe ausgeblendet (last älter als {hours} h)")
+    if ready:
+        sys.exit(1)
 
 
 def fragen_warnungen(a):

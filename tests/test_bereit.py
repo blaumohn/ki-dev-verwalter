@@ -1,4 +1,5 @@
-"""Tests: aufgabe bereit zeigt startbare Läufe vor einer Frage (verwalter-34g).
+"""Tests: aufgabe bereit zeigt startbare Läufe vor einer Frage (verwalter-34g),
+alte Läufe nur in einer Zählzeile (verwalter-j2p).
 
 Echtes Skript per subprocess, HOME im Tempordner, ki-dev-Attrappe, die bei
 runs RUNS_JSON ausgibt und mit RUNS_EXIT endet; Laufsperre mit echtem
@@ -30,6 +31,8 @@ sys.stdin.read()
 """
 A = "probe"
 STAND = "# Stand\n\nnichts\n"
+ALT = "1 ältere Läufe ausgeblendet (last älter als 12 h)"
+HAELT = "probe-ix1-1: hält (stopped), bereit: Prüfung rot"
 FRAGE = ("# Stand\n\n## Wartet auf den Menschen\n\n"
          "- Soll {run_id} weiterlaufen?\n  Ohne Antwort: weiter\n")
 
@@ -73,10 +76,10 @@ class Bereit(unittest.TestCase):
     def stand(self, text):
         (self.data / A / "stand.md").write_text(text)
 
-    def bereit(self, runs=(), unreadable=(), code=0, raw=None):
+    def bereit(self, runs=(), unreadable=(), code=0, raw=None, **extra):
         document = {"runs": list(runs), "stale_halts": [],
                     "unreadable": list(unreadable), "totals": {}}
-        env = dict(self.env, RUNS_EXIT=str(code),
+        env = dict(self.env, RUNS_EXIT=str(code), **extra,
                    RUNS_JSON=raw if raw is not None else json.dumps(document))
         return subprocess.run([str(SCRIPT), "bereit", A], env=env, text=True,
                               capture_output=True, check=False)
@@ -241,6 +244,87 @@ class Bereit(unittest.TestCase):
         done = subprocess.run([str(SCRIPT), "bereit", "-h"], env=self.env,
                               text=True, capture_output=True, check=True)
         self.assertIn("bereit [-h] A", done.stdout)
+
+    # verwalter-j2p: Läufe mit last älter als die Grenze nur gezählt
+
+    def test_haltender_alter_lauf_ausgeblendet(self):  # AC1
+        done = self.bereit([lauf("probe-ix1-1", last=time.time() - 13 * 3600)])
+        self.assertEqual(self.lines(done, 0), ["nichts bereit", ALT])
+
+    def test_alter_lauf_neben_bereitem(self):  # AC1, AC2
+        now = time.time()
+        done = self.bereit([lauf("probe-ix1-1", last=now - 3600),
+                            lauf("probe-rx2-1", last=now - 13 * 3600)])
+        self.assertEqual(self.lines(done, 1), [HAELT, ALT])
+
+    def test_haltender_junger_lauf_bereit(self):  # AC2
+        done = self.bereit([lauf("probe-ix1-1", last=time.time() - 3600)])
+        self.assertEqual(self.lines(done, 1), [HAELT])
+
+    def test_fertiger_alter_lauf_mit_bau(self):  # AC3
+        now = time.time()
+        self.bau("ix1", now - 14 * 3600)
+        done = self.bereit([lauf("probe-ix1-1", "finished", "finished",
+                                 last=now - 13 * 3600)])
+        self.assertEqual(self.lines(done, 0), ["nichts bereit", ALT])
+
+    def test_fertiger_alter_lauf_ohne_bau_nicht_gezaehlt(self):
+        done = self.bereit([lauf("probe-ix1-1", "finished", "finished",
+                                 last=time.time() - 13 * 3600)])
+        self.assertEqual(self.lines(done, 0), ["nichts bereit"])
+
+    def test_wartender_alter_lauf_ausgeblendet(self):
+        self.stand(FRAGE.format(run_id="probe-ix1-1"))
+        done = self.bereit([lauf("probe-ix1-1", last=time.time() - 13 * 3600)])
+        self.assertEqual(self.lines(done, 0), ["nichts bereit", ALT])
+
+    def test_variable_verschiebt_grenze(self):  # AC4
+        runs = [lauf("probe-ix1-1", last=time.time() - 13 * 3600)]
+        done = self.bereit(runs, KI_DEV_VERWALTER_BEREIT_STUNDEN="24")
+        self.assertEqual(self.lines(done, 1), [HAELT])
+        done = self.bereit(runs, KI_DEV_VERWALTER_BEREIT_STUNDEN="1")
+        self.assertEqual(self.lines(done, 0), [
+            "nichts bereit", "1 ältere Läufe ausgeblendet (last älter als 1 h)"])
+
+    def test_ohne_lesbares_last(self):  # AC5
+        for last in (None, "kaputt", 5):
+            entry = lauf("probe-ix1-1")
+            if last is None:
+                del entry["last"]
+            else:
+                entry["last"] = last
+            with self.subTest(last=last):
+                done = self.bereit([entry])
+                self.assertEqual(self.lines(done, 1), [HAELT])
+        bad = {"repo": "ziel", "run_id": "probe-ix1-1", "message": "kaputt"}
+        done = self.bereit(unreadable=[bad], code=1)
+        self.assertEqual(self.lines(done, 0),
+                         ["probe-ix1-1: unlesbar: kaputt", "nichts bereit"])
+
+    def test_unlesbarer_alter_lauf_ausgeblendet(self):
+        bad = {"repo": "ziel", "run_id": "probe-ix1-1", "message": "kaputt",
+               "last": iso(time.time() - 13 * 3600)}
+        done = self.bereit(unreadable=[bad], code=1)
+        self.assertEqual(self.lines(done, 0), ["nichts bereit", ALT])
+
+    def test_ungueltige_variable(self):  # AC6
+        for value in ("0", "-3", "zwölf", "1.5", ""):
+            with self.subTest(value=value):
+                done = self.bereit([lauf("probe-ix1-1")],
+                                   KI_DEV_VERWALTER_BEREIT_STUNDEN=value)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("HALT: KI_DEV_VERWALTER_BEREIT_STUNDEN", done.stderr)
+                self.assertIn("KI_DEV_VERWALTER_BEREIT_STUNDEN", done.stderr)
+                self.assertEqual(done.stdout, "")
+
+    def test_readme_grenze(self):  # AC7
+        root = SCRIPT.parent
+        for name in ("README.md", "README.en.md"):
+            rows = [line for line in (root / name).read_text().splitlines()
+                    if line.startswith("| `bereit` |")]
+            self.assertEqual(len(rows), 1, name)
+            self.assertIn("12 ", rows[0])
+            self.assertIn("KI_DEV_VERWALTER_BEREIT_STUNDEN", rows[0])
 
 
 if __name__ == "__main__":
